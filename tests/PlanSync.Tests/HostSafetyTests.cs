@@ -61,6 +61,7 @@ public class HostSafetyTests
         Assert.False(options.WritesEnabled);
         Assert.False(options.LiveModelEnabled);
         Assert.False(options.UxSmokeTestEnabled);
+        Assert.False(options.ConnectivityProbeEnabled);
 
         // No model is configured by default, and the windows are bounded.
         Assert.Null(options.Model.ProjectEndpoint);

@@ -6,16 +6,17 @@ Application « coéquipier » pour Microsoft Teams, en **C# / .NET 10**. Dans un
 
 ## État d'avancement
 
-> 📖 **Pour comprendre le code et les tests pas à pas :** [`docs/Guide-de-lecture-P1.md`](./docs/Guide-de-lecture-P1.md) (fondations) puis [`docs/Guide-de-lecture-P2.md`](./docs/Guide-de-lecture-P2.md) (cœur métier hors ligne).
+> 📖 **Pour comprendre le code et les tests pas à pas :** [`docs/Guide-de-lecture-P1.md`](./docs/Guide-de-lecture-P1.md) (fondations), [`docs/Guide-de-lecture-P2.md`](./docs/Guide-de-lecture-P2.md) (cœur métier hors ligne) puis [`docs/Guide-de-lecture-P3.md`](./docs/Guide-de-lecture-P3.md) (connexion Teams).
 
 | Phase | Contenu | État |
 |---|---|---|
 | P0 | Cadrage, faisabilité, conflits | ✅ validé |
 | P1 | Solution .NET, tests, fichiers de référence locaux | ✅ terminé (voir `docs/adr/`) |
-| **P2** | **Cœur métier hors Teams : lecture/écriture Word, fenêtre de fil, extraction, comparaison, approbation, 27 cas hors ligne** | ✅ **terminé** (ADR 0006) |
-| P3 → P10 | Connexion Teams, RSC, fils, progression, approbation, mode passif, exploitation | à faire, une phase à la fois sur accord |
+| P2 | Cœur métier hors Teams : lecture/écriture Word, fenêtre de fil, extraction, comparaison, approbation, 27 cas hors ligne | ✅ terminé (ADR 0006) |
+| **P3** | **Connexion Teams en Socket Mode, sonde de connectivité, échec d'authentification journalisé sans contenu** | 🟡 **en cours** : connexion prouvée (3 régions `Ready`) ; **réponse visible dans Teams non prouvée** (application non installée) (ADR 0007) |
+| P4 → P10 | RSC, fils, progression, approbation, mode passif, exploitation | à faire, une phase à la fois sur accord |
 
-Aucun appel cloud n'est fait par défaut : l'application démarre en `Transport=Disabled`, ne se connecte à rien, n'écrit rien. **Depuis P2 le cœur métier existe et est testé, mais l'hôte ne le branche pas encore sur Teams** (P3 → P5) : lancer l'application ne fait donc toujours rien d'observable.
+Aucun appel cloud n'est fait par défaut : l'application démarre en `Transport=Disabled`, ne se connecte à rien, n'écrit rien. **Le cœur métier existe et est testé, mais l'hôte ne le branche pas encore sur Teams** (P4 → P5). Seul le profil `PlanSync-Probe` se connecte à Teams, et ne fait que répondre à une @mention par un texte fixe.
 
 > ⚠️ **Honnêteté sur P2.** Les 27 cas « hors ligne » passent avec un extracteur **à règles** écrit pour la recette : il valide la **chaîne** (périmètre → fenêtre → vérification → proposition → approbation → écriture), **pas la qualité d'un vrai modèle**. Les modes `live-model` et Teams restent `NOT_RUN` : ils exigent votre accord explicite (modèle, tenant).
 
@@ -37,7 +38,7 @@ Aucun appel cloud n'est fait par défaut : l'application démarre en `Transport=
 | `tests/PlanSync.Tests/` | `PlanSync.Tests` | Tests xUnit ; `Support/` contient le Word synthétique, les faux (fil, Word, transport, modèle, horloge) et le banc d'essai. |
 | `benchmark/` | | Jeu de recette de référence (cas, contrat d'extraction, fixture Word, grille). **Immuable.** |
 | `appPackage/` | | Manifeste Teams de **référence** et règles de conformité. |
-| `results/` | | Résultats mesurés : `offline-results.csv` (P2, 220 lignes). Rien de Teams ni de modèle réel avant P3. |
+| `results/` | | Résultats mesurés : `offline-results.csv` (P2, 220 lignes). Aucun résultat Teams ni modèle réel n'y figure encore. |
 | `docs/adr/` | | Décisions d'architecture : pourquoi, et ce qui reste à prouver. |
 
 Règle d'or du code : le **modèle ne fait que proposer des candidats**. Tout le reste (comparaison, égalité de valeurs, autorisation, adresse du fil, écriture) est du C# déterministe et testé.
@@ -51,7 +52,7 @@ Règles de dépendance (vérifiées par `ArchitectureTests`) : un module n'utili
 ## Commandes
 
 ```powershell
-# Compiler et lancer tous les tests (hors ligne, aucun cloud) : 254 tests
+# Compiler et lancer tous les tests (hors ligne, aucun cloud) : 268 tests
 dotnet test PlanSync.slnx
 
 # Seulement les 27 cas de recette hors ligne
@@ -75,7 +76,13 @@ dotnet run --project src/PlanSync.TeamsSdkHost --launch-profile PlanSync-Offline
 
 Les fichiers de `benchmark/` sont versionnés et immuables : en cas de perte, `git restore benchmark/`.
 
-Les profils `PlanSync-Socket` (pilote local) et `PlanSync-Https` (préparé, loopback seulement) existent dans `launchSettings.json` mais **ne doivent pas être lancés avant P3**.
+Les profils `PlanSync-Socket` (pilote local), `PlanSync-Probe` (Socket Mode + sonde de connectivité, P3) et `PlanSync-Https` (préparé, loopback seulement) se connectent à Teams ou s'y préparent : ne les lancez que sur accord, avec les identifiants dans `dotnet user-secrets` (voir « Secrets »). `PlanSync-Offline` ne se connecte à rien.
+
+## Ce que couvrent les tests de P3
+
+| Fichier de test | Ce qu'il garantit |
+|---|---|
+| `TeamsDeliveryTests` | Déduplication (première livraison / répétition, fenêtre, capacité, 64 appels simultanés) ; sonde : une réponse **uniquement** pour une @mention de cette application, par un humain, dans un canal du bon tenant, une seule fois ; lecture d'une vraie `Activity` JSON (synthétique) ; vérification des identifiants qui ne cite que des **noms de clés** ; seul le profil `PlanSync-Probe` active la sonde et aucun profil n'active écriture, mode passif ou modèle réel. |
 
 ## Ce que couvrent les tests de P2
 
@@ -101,4 +108,8 @@ Les profils `PlanSync-Socket` (pilote local) et `PlanSync-Https` (préparé, loo
 
 ## Secrets
 
-Aucun secret n'est stocké dans le workspace, dans les profils de lancement ni dans les journaux. Les identifiants du bot iront dans `dotnet user-secrets` (profil utilisateur, hors dépôt) : voir [`docs/adr/0004`](./docs/adr/0004-identities-and-credentials.md).
+Aucun secret n'est stocké dans le workspace, dans les profils de lancement ni dans les journaux. Les identifiants du bot sont dans `dotnet user-secrets` (profil utilisateur, hors dépôt) : voir [`docs/adr/0004`](./docs/adr/0004-identities-and-credentials.md). Les clés attendues par l'hôte : `AzureAd:TenantId`, `AzureAd:ClientId`, `AzureAd:ClientCredentials:0:ClientSecret` (et `AzureAd:Instance`, `AzureAd:ClientCredentials:0:SourceType` = `ClientSecret`). Pour les lister sans afficher les valeurs :
+
+```powershell
+dotnet user-secrets list --project src/PlanSync.TeamsSdkHost | ForEach-Object { ($_ -split ' = ', 2)[0] }
+```

@@ -4,8 +4,9 @@
 
 **Ne fait jamais :** laisser le modèle choisir une adresse ; publier au niveau du canal si la racine est absente ; utiliser le « dernier contexte reçu » d'un autre fil.
 
-| Phase | Contenu prévu |
+| Phase | Contenu |
 |---|---|
+| **P3 (fait)** | `ConnectivityProbe` (réponse fixe à une @mention, dans le fil), `ConnectivityProbePolicy` (décision pure, sans SDK), `ActivityDeduplicator` (rejeu). La sonde est désactivée par défaut et ne lit aucun contenu. Voir ADR 0007. |
 | P5 | `ThreadAddressResolver`, `SdkThreadReplyTransport` (`ctx.ReplyAsync` + `ReplyMode.Thread`, `teams.ReplyAsync` pour les envois différés) |
 | P8 | Gestion du clic `Action.Execute` et mise à jour de la carte partagée |
 

@@ -42,6 +42,12 @@ public sealed class PlanSyncOptions
     /// <summary>Enables the isolated BRK209 UX smoke test (summary + collaborative action-item card).</summary>
     public bool UxSmokeTestEnabled { get; set; }
 
+    /// <summary>
+    /// P3 only: answer a real @mention with a fixed "PlanSync is connected" text, to prove the Teams path end to end.
+    /// It reads and analyses nothing. Off by default; the launch profile PlanSync-Probe turns it on explicitly.
+    /// </summary>
+    public bool ConnectivityProbeEnabled { get; set; }
+
     /// <summary>How much of a thread may be read and analysed. Beyond these budgets the agent abstains.</summary>
     public ThreadWindowOptions Window { get; set; } = new();
 
