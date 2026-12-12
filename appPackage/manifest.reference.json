@@ -1,0 +1,45 @@
+{
+  "$schema": "https://developer.microsoft.com/json-schemas/teams/v1.25/MicrosoftTeams.schema.json",
+  "manifestVersion": "1.25",
+  "version": "0.1.0",
+  "id": "{{APP_ID}}",
+  "developer": {
+    "name": "PlanSync pilot (internal)",
+    "websiteUrl": "https://example.com/plansync",
+    "privacyUrl": "https://example.com/plansync/privacy",
+    "termsOfUseUrl": "https://example.com/plansync/terms"
+  },
+  "name": {
+    "short": "PlanSync Ignite",
+    "full": "PlanSync Ignite (internal pilot)"
+  },
+  "description": {
+    "short": "Proposes launch-plan updates from channel decisions, after approval.",
+    "full": "Pilot application. In one internal channel, PlanSync detects an explicit decision that contradicts a single Word launch plan, proposes the exact change in the same thread, and applies it only after a designated approver clicks Approve. It receives the messages of the standard channels of the team where it is installed, but only processes the announced pilot channel."
+  },
+  "icons": {
+    "outline": "outline.png",
+    "color": "color.png"
+  },
+  "accentColor": "#5B5FC7",
+  "bots": [
+    {
+      "botId": "{{BOT_ID}}",
+      "scopes": ["team"],
+      "isNotificationOnly": false,
+      "supportsFiles": false
+    }
+  ],
+  "validDomains": [],
+  "webApplicationInfo": {
+    "id": "{{BOT_ID}}",
+    "resource": "https://RscBasedStoreApp"
+  },
+  "authorization": {
+    "permissions": {
+      "resourceSpecific": [
+        { "name": "ChannelMessage.Read.Group", "type": "Application" }
+      ]
+    }
+  }
+}

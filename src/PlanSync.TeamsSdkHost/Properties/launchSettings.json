@@ -1,0 +1,30 @@
+{
+  "$schema": "https://json.schemastore.org/launchsettings.json",
+  "profiles": {
+    "PlanSync-Offline": {
+      "commandName": "Project",
+      "environmentVariables": {
+        "DOTNET_ENVIRONMENT": "Development",
+        "ASPNETCORE_ENVIRONMENT": "Development",
+        "PlanSync__Transport": "Disabled"
+      }
+    },
+    "PlanSync-Socket": {
+      "commandName": "Project",
+      "environmentVariables": {
+        "DOTNET_ENVIRONMENT": "Development",
+        "ASPNETCORE_ENVIRONMENT": "Development",
+        "PlanSync__Transport": "Socket"
+      }
+    },
+    "PlanSync-Https": {
+      "commandName": "Project",
+      "applicationUrl": "https://localhost:5443",
+      "environmentVariables": {
+        "DOTNET_ENVIRONMENT": "Development",
+        "ASPNETCORE_ENVIRONMENT": "Development",
+        "PlanSync__Transport": "Https"
+      }
+    }
+  }
+}

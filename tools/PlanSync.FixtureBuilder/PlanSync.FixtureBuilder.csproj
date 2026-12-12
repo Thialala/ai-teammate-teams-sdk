@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    One-shot generator for the reference files of benchmark/: the synthetic Word plan and the empty results grid.
+    It only CREATES files and refuses to overwrite them, so the reference data stays immutable.
+    Run it with: dotnet run (project tools/PlanSync.FixtureBuilder)
+  -->
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\tests\PlanSync.TestSupport\PlanSync.TestSupport.csproj" />
+  </ItemGroup>
+
+</Project>

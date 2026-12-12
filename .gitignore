@@ -1,0 +1,21 @@
+# Build output
+bin/
+obj/
+*.user
+.vs/
+TestResults/
+
+# Secrets and local overrides must never be committed.
+# Credentials live in `dotnet user-secrets` (outside the workspace), see docs/adr/0004.
+.env
+.env.*
+*.pfx
+*.pem
+appsettings.*.local.json
+**/Properties/launchSettings.local.json
+
+# Generated Teams package (rebuilt from the registration with the Teams CLI)
+appPackage/*.zip
+
+# Raw run artefacts; the curated report files in results/ are tracked
+results/raw/

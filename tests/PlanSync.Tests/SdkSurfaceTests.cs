@@ -1,0 +1,142 @@
+using System.Reflection;
+using Microsoft.Teams.Apps;
+
+namespace PlanSync.Tests;
+
+/// <summary>
+/// "Contract tests" for the pinned Teams SDK (2.3.0).
+/// The thread-aware replies, the plan helper and Socket Mode are preview features whose signatures may change.
+/// These tests list EXACTLY what PlanSync will call, so a version bump that breaks us fails here, in one place,
+/// with a clear message, rather than deep inside a later phase.
+/// They use reflection on purpose: the plan and Socket Mode APIs are marked [Experimental] and we do not want
+/// the test project itself to depend on them at compile time.
+/// </summary>
+public class SdkSurfaceTests
+{
+    private static readonly Assembly AppsAssembly = typeof(TeamsBotApplication).Assembly;
+    private static readonly Assembly CoreAssembly = typeof(Microsoft.Teams.Core.SendActivityResponse).Assembly;
+
+    [Fact]
+    public void Sdk_is_the_pinned_2_3_0_release()
+    {
+        string? version = AppsAssembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion;
+
+        Assert.NotNull(version);
+        Assert.StartsWith("2.3.0", version);
+    }
+
+    [Fact]
+    public void Plan_lifecycle_is_available_and_still_experimental()
+    {
+        Type plan = FindType("Plan");
+
+        Assert.Equal("ExperimentalTeamsPlan", ExperimentalDiagnosticId(plan));
+        AssertMethod(plan, "CreateFromContext", "Context`1");
+        AssertMethod(plan, "StartAsync", "IEnumerable`1", "CancellationToken");
+        AssertMethod(plan, "UpdateAsync", "IEnumerable`1", "CancellationToken");
+        AssertMethod(plan, "StopAsync", "CancellationToken");
+        AssertMethod(plan, "ErrorAsync", "CancellationToken");
+
+        // The final answer can be plain text or a full message (which is how a card can complete the plan).
+        AssertMethod(plan, "CompleteAsync", "String", "CancellationToken");
+        AssertMethod(plan, "CompleteAsync", "MessageActivityInput", "CancellationToken");
+    }
+
+    [Fact]
+    public void Plan_steps_support_the_three_states_we_use()
+    {
+        Type statuses = FindType("PlanStepStatuses");
+        string[] names = [.. statuses.GetFields(BindingFlags.Public | BindingFlags.Static).Select(f => f.Name),
+                          .. statuses.GetProperties(BindingFlags.Public | BindingFlags.Static).Select(p => p.Name)];
+
+        Assert.Contains("Proposed", names);
+        Assert.Contains("Active", names);
+        Assert.Contains("Completed", names);
+    }
+
+    [Fact]
+    public void Thread_reply_mode_exists_on_the_context_reply()
+    {
+        Assert.Contains("Thread", Enum.GetNames(FindType("ReplyMode")));
+
+        Type context = typeof(Context<>);
+        AssertMethod(context, "ReplyAsync", "MessageActivityInput", "ReplyOptions", "CancellationToken");
+        AssertMethod(context, "ReplyAsync", "String", "ReplyOptions", "CancellationToken");
+        Assert.NotNull(FindType("ReplyOptions").GetProperty("Mode"));
+    }
+
+    [Fact]
+    public void App_level_threaded_reply_takes_the_channel_the_root_and_the_service_url()
+    {
+        // Used for delayed replies: (conversationId = validated channel ID, messageId = root message ID, ..., serviceUrl).
+        AssertMethod(
+            typeof(TeamsBotApplication),
+            "ReplyAsync",
+            "String", "String", "TeamsActivityInput", "Uri", "AgenticIdentity", "CancellationToken");
+    }
+
+    [Fact]
+    public void Activity_exposes_the_trusted_thread_identity()
+    {
+        Type channelData = FindType("TeamsChannelData");
+
+        Assert.NotNull(channelData.GetProperty("Channel")?.PropertyType.GetProperty("Id"));
+        Assert.NotNull(channelData.GetProperty("ReplyChain")?.PropertyType.GetProperty("Id"));
+        Assert.NotNull(channelData.GetProperty("Tenant")?.PropertyType.GetProperty("Id"));
+        Assert.NotNull(channelData.GetProperty("Team")?.PropertyType.GetProperty("AadGroupId"));
+        Assert.NotNull(FindType("TeamsActivity").GetProperty("ServiceUrl"));
+    }
+
+    [Fact]
+    public void Mention_filter_and_card_action_handler_exist()
+    {
+        Assert.NotNull(FindStaticMethod("GetMentions"));
+        Assert.NotNull(FindStaticMethod("OnAdaptiveCardAction"));
+        Assert.NotNull(FindStaticMethod("OnMessageReaction"));
+    }
+
+    [Fact]
+    public void Targeted_reply_and_shared_card_update_exist()
+    {
+        // Private acknowledgment to the clicker only, and update of the shared (public) card.
+        Assert.Contains(FindMethods(AppsAssembly, "WithRecipient"), m => m.GetParameters().Any(p => p.ParameterType == typeof(bool)));
+        Assert.NotEmpty(FindMethods(AppsAssembly, "UpdateActivityAsync"));
+    }
+
+    [Fact]
+    public void Socket_mode_is_available_and_still_experimental()
+    {
+        Type options = FindType("SocketModeOptions");
+
+        Assert.Equal("ExperimentalTeamsSocketMode", ExperimentalDiagnosticId(options));
+        Assert.NotNull(options.GetProperty("Geos"));
+    }
+
+    private static Type FindType(string simpleName)
+        => AppsAssembly.GetTypes().SingleOrDefault(t => t.Name == simpleName)
+           ?? throw new Xunit.Sdk.XunitException($"Teams SDK type '{simpleName}' not found in Microsoft.Teams.Apps 2.3.0.");
+
+    private static IEnumerable<MethodInfo> FindMethods(Assembly assembly, string name)
+        => assembly.GetTypes()
+            .SelectMany(t => t.GetMethods(BindingFlags.Public | BindingFlags.Instance | BindingFlags.Static | BindingFlags.DeclaredOnly))
+            .Where(m => m.Name == name);
+
+    private static MethodInfo? FindStaticMethod(string name)
+        => FindMethods(AppsAssembly, name).FirstOrDefault(m => m.IsStatic)
+           ?? FindMethods(CoreAssembly, name).FirstOrDefault(m => m.IsStatic);
+
+    private static string? ExperimentalDiagnosticId(Type type)
+        => type.GetCustomAttributesData()
+            .FirstOrDefault(a => a.AttributeType.Name == "ExperimentalAttribute")
+            ?.ConstructorArguments.FirstOrDefault().Value as string;
+
+    private static void AssertMethod(Type type, string name, params string[] parameterTypeNames)
+    {
+        bool found = type
+            .GetMethods(BindingFlags.Public | BindingFlags.Instance | BindingFlags.Static)
+            .Any(m => m.Name == name
+                      && m.GetParameters().Select(p => p.ParameterType.Name).SequenceEqual(parameterTypeNames));
+
+        Assert.True(found, $"Missing {type.Name}.{name}({string.Join(", ", parameterTypeNames)}) in the pinned SDK.");
+    }
+}

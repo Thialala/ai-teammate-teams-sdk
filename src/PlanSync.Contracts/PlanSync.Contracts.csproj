@@ -1,0 +1,9 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    Contracts: the shared vocabulary of PlanSync (plain records, enums and small interfaces).
+    It references NOTHING (no Teams SDK, no Graph, no model client) so that every module can depend on it
+    and so that the business rules stay testable offline.
+  -->
+
+</Project>
