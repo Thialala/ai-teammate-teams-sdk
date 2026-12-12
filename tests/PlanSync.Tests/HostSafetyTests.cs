@@ -61,5 +61,11 @@ public class HostSafetyTests
         Assert.False(options.WritesEnabled);
         Assert.False(options.LiveModelEnabled);
         Assert.False(options.UxSmokeTestEnabled);
+
+        // No model is configured by default, and the windows are bounded.
+        Assert.Null(options.Model.ProjectEndpoint);
+        Assert.Null(options.Model.Deployment);
+        Assert.Equal((TimeSpan.FromDays(7), 40, 3), (options.Window.MaxAge, options.Window.MaxMessages, options.Window.MaxPages));
+        Assert.Equal(TimeSpan.FromHours(24), options.ProposalTimeToLive);
     }
 }

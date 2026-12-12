@@ -21,11 +21,13 @@ Ce que des projets séparés apportent : (1) le compilateur interdit à un modul
 | `Contracts/` | `PlanSync.Contracts` | aucun |
 | `Teams/` | `PlanSync.Modules.Teams` | SDK Teams |
 | `Context/` | `PlanSync.Modules.Context` | aucun |
-| `Decisions/` | `PlanSync.Modules.Decisions` | Agent Framework, Azure (Foundry) |
+| `Decisions/` | `PlanSync.Modules.Decisions` | Agent Framework, `Microsoft.Extensions.AI`, Azure (Foundry) |
 | `PlanDocument/` | `PlanSync.Modules.PlanDocument` | Open XML |
 | `Approval/` | `PlanSync.Modules.Approval` | aucun |
 | `Progress/` | `PlanSync.Modules.Progress` | SDK Teams |
-| racine (hôte) | `PlanSync.TeamsSdkHost` | SDK Teams, Agent Framework, Azure |
+| racine et `Flow/` (hôte) | `PlanSync.TeamsSdkHost`, `PlanSync.TeamsSdkHost.Flow` | SDK Teams, Agent Framework, Azure |
+
+*(P2 : `Flow/` ajouté dans l'hôte pour l'orchestration, voir ADR 0006 ; `Microsoft.Extensions.AI` confiné comme Agent Framework.)*
 
 - Règles, vérifiées par `tests/PlanSync.Tests/ArchitectureTests.cs` : (1) le namespace d'un fichier correspond à son dossier ; (2) un module n'utilise jamais un autre module ni l'hôte, et `Contracts` n'utilise aucun module ; (3) chaque SDK est confiné aux dossiers ci-dessus.
 - Le **modèle ne reçoit aucun outil** : l'écriture est du code C# déclenché par un clic vérifié, hors de sa portée (inchangé).

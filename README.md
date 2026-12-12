@@ -6,16 +6,18 @@ Application « coéquipier » pour Microsoft Teams, en **C# / .NET 10**. Dans un
 
 ## État d'avancement
 
-> 📖 **Pour comprendre le code et les tests de P1 pas à pas : [`docs/Guide-de-lecture-P1.md`](./docs/Guide-de-lecture-P1.md).**
+> 📖 **Pour comprendre le code et les tests pas à pas :** [`docs/Guide-de-lecture-P1.md`](./docs/Guide-de-lecture-P1.md) (fondations) puis [`docs/Guide-de-lecture-P2.md`](./docs/Guide-de-lecture-P2.md) (cœur métier hors ligne).
 
 | Phase | Contenu | État |
 |---|---|---|
 | P0 | Cadrage, faisabilité, conflits | ✅ validé |
-| **P1** | **Solution .NET, tests, fichiers de référence locaux** | ✅ **terminé** (voir `docs/adr/`) |
-| P2 | Cœur métier hors Teams (lecture Word, extraction, comparaison) | à faire |
+| P1 | Solution .NET, tests, fichiers de référence locaux | ✅ terminé (voir `docs/adr/`) |
+| **P2** | **Cœur métier hors Teams : lecture/écriture Word, fenêtre de fil, extraction, comparaison, approbation, 27 cas hors ligne** | ✅ **terminé** (ADR 0006) |
 | P3 → P10 | Connexion Teams, RSC, fils, progression, approbation, mode passif, exploitation | à faire, une phase à la fois sur accord |
 
-Aucun appel cloud n'est fait par défaut : l'application démarre en `Transport=Disabled`, ne se connecte à rien, n'écrit rien.
+Aucun appel cloud n'est fait par défaut : l'application démarre en `Transport=Disabled`, ne se connecte à rien, n'écrit rien. **Depuis P2 le cœur métier existe et est testé, mais l'hôte ne le branche pas encore sur Teams** (P3 → P5) : lancer l'application ne fait donc toujours rien d'observable.
+
+> ⚠️ **Honnêteté sur P2.** Les 27 cas « hors ligne » passent avec un extracteur **à règles** écrit pour la recette : il valide la **chaîne** (périmètre → fenêtre → vérification → proposition → approbation → écriture), **pas la qualité d'un vrai modèle**. Les modes `live-model` et Teams restent `NOT_RUN` : ils exigent votre accord explicite (modèle, tenant).
 
 ## Structure
 
@@ -26,20 +28,21 @@ Aucun appel cloud n'est fait par défaut : l'application démarre en `Transport=
 | `src/PlanSync.TeamsSdkHost/Contracts/` | `PlanSync.Contracts` | Vocabulaire partagé (records, énumérations, interfaces). N'utilise aucun module ni SDK. |
 | `src/PlanSync.TeamsSdkHost/Teams/` | `PlanSync.Modules.Teams` | Adresse du fil, réponses en L2, cartes, clics (SDK Teams). |
 | `src/PlanSync.TeamsSdkHost/Context/` | `PlanSync.Modules.Context` | Fenêtre autorisée d'**un** fil, liste autorisée tenant / équipe / canal. |
-| `src/PlanSync.TeamsSdkHost/Decisions/` | `PlanSync.Modules.Decisions` | Extraction de candidats (MAF + Foundry) et comparaison typée en C#. |
+| `src/PlanSync.TeamsSdkHost/Decisions/` | `PlanSync.Modules.Decisions` | Extraction de candidats (MAF + Foundry, ou extracteur à règles hors ligne) et comparaison typée en C#. |
 | `src/PlanSync.TeamsSdkHost/PlanDocument/` | `PlanSync.Modules.PlanDocument` | Lecture/écriture du tableau Word (Open XML). |
 | `src/PlanSync.TeamsSdkHost/Approval/` | `PlanSync.Modules.Approval` | Propositions, approbateurs, expiration, unicité de l'écriture. |
 | `src/PlanSync.TeamsSdkHost/Progress/` | `PlanSync.Modules.Progress` | Indicateur de progression natif Teams et son repli en carte. |
+| `src/PlanSync.TeamsSdkHost/Flow/` | `PlanSync.TeamsSdkHost.Flow` | **Chef d'orchestre** (hôte) : enchaîne les modules dans l'ordre sûr. `ThreadDecisionFlow` (message → proposition) et `ApprovalFlow` (clic → écriture). Seul endroit qui connaît tous les modules. |
 | `src/PlanSync.TeamsSdkHost/` (fichiers à la racine) | `PlanSync.TeamsSdkHost` | Hôte : choisit le mode de livraison (Socket ou HTTPS) et assemble les modules. |
-| `tests/PlanSync.Tests/` | `PlanSync.Tests` | Tests xUnit ; `Support/` contient le générateur du Word synthétique. |
-| `benchmark/` | | Jeu de recette de référence (cas, contrat d'extraction, fixture Word, grille). |
+| `tests/PlanSync.Tests/` | `PlanSync.Tests` | Tests xUnit ; `Support/` contient le Word synthétique, les faux (fil, Word, transport, modèle, horloge) et le banc d'essai. |
+| `benchmark/` | | Jeu de recette de référence (cas, contrat d'extraction, fixture Word, grille). **Immuable.** |
 | `appPackage/` | | Manifeste Teams de **référence** et règles de conformité. |
-| `results/` | | Résultats mesurés (rien avant P2). |
+| `results/` | | Résultats mesurés : `offline-results.csv` (P2, 220 lignes). Rien de Teams ni de modèle réel avant P3. |
 | `docs/adr/` | | Décisions d'architecture : pourquoi, et ce qui reste à prouver. |
 
 Règle d'or du code : le **modèle ne fait que proposer des candidats**. Tout le reste (comparaison, égalité de valeurs, autorisation, adresse du fil, écriture) est du C# déterministe et testé.
 
-Règles de dépendance (vérifiées par `ArchitectureTests`) : un module n'utilise jamais un autre module ni l'hôte ; chaque SDK est confiné à ses dossiers (SDK Teams → `Teams/`, `Progress/`, hôte ; MAF/Azure → `Decisions/`, hôte ; Open XML → `PlanDocument/` seulement).
+Règles de dépendance (vérifiées par `ArchitectureTests`) : un module n'utilise jamais un autre module ni l'hôte ; chaque SDK est confiné à ses dossiers (SDK Teams → `Teams/`, `Progress/`, hôte ; Agent Framework (`Microsoft.Agents`, `Microsoft.Extensions.AI`) et Azure → `Decisions/`, hôte ; Open XML → `PlanDocument/` seulement). Les modules ne se parlent donc que par `Contracts` ; c'est `Flow/` qui les relie.
 
 ## Prérequis vérifiés
 
@@ -48,9 +51,21 @@ Règles de dépendance (vérifiées par `ArchitectureTests`) : un module n'utili
 ## Commandes
 
 ```powershell
-# Compiler et lancer tous les tests (hors ligne, aucun cloud)
+# Compiler et lancer tous les tests (hors ligne, aucun cloud) : 254 tests
 dotnet test PlanSync.slnx
 
+# Seulement les 27 cas de recette hors ligne
+dotnet test PlanSync.slnx --filter "FullyQualifiedName~OfflineBenchmarkTests"
+
+# Régénérer results/offline-results.csv (PowerShell)
+$env:PLANSYNC_WRITE_OFFLINE_REPORT = '1'
+dotnet test PlanSync.slnx --filter "FullyQualifiedName~Writes_the_offline_results"
+Remove-Item Env:PLANSYNC_WRITE_OFFLINE_REPORT
+```
+
+Pour le reste (restauration reproductible, hôte hors ligne) :
+
+```powershell
 # Restauration strictement reproductible (utilise les fichiers packages.lock.json)
 dotnet restore PlanSync.slnx --locked-mode
 
@@ -61,6 +76,17 @@ dotnet run --project src/PlanSync.TeamsSdkHost --launch-profile PlanSync-Offline
 Les fichiers de `benchmark/` sont versionnés et immuables : en cas de perte, `git restore benchmark/`.
 
 Les profils `PlanSync-Socket` (pilote local) et `PlanSync-Https` (préparé, loopback seulement) existent dans `launchSettings.json` mais **ne doivent pas être lancés avant P3**.
+
+## Ce que couvrent les tests de P2
+
+| Fichier de test | Ce qu'il garantit |
+|---|---|
+| `PlanDocumentTests` | Lecture du tableau Champ \| Valeur ; rejet des cas ambigus (deux tableaux candidats, cellules fusionnées, révisions suivies, clés vides ou dupliquées) ; écriture tout-ou-rien qui ne change **que** les cellules approuvées (diff exact sur le Word synthétique (même contenu que la fixture)) et refuse si la valeur actuelle n'est plus celle attendue. |
+| `ContextTests` | Périmètre (tenant / équipe / canal / expéditeur interne), déclencheur (mention ou passif activé), fenêtre d'**un** fil : lecture incomplète, trop de messages, ordre ambigu, racine supprimée → abstention. |
+| `DecisionTests` | Contrat d'extraction (empreinte, entrée sans valeurs du plan) ; analyseur : le modèle propose, C# vérifie (champ inconnu, valeur absente des sources, année manquante, conflit, retrait) ; parseur de sortie strict ; extracteur MAF avec un **faux** `IChatClient` ; fabrique Foundry refusée tant que le modèle réel n'est pas activé. |
+| `ApprovalTests` | Seul un approbateur nommé peut approuver ; un non-approbateur n'apprend rien de l'état ; 64 clics simultanés → exactement un gagnant ; expiration, remplacement, invalidation. |
+| `FlowTests` | Enchaînement complet avec faux : silence par défaut, 0 appel Graph/modèle hors périmètre, une seule proposition par ensemble de changements, relecture avant publication, double vérification à l'approbation, **aucune** réaction ne vaut approbation (API vérifiée par réflexion). |
+| `OfflineBenchmarkTests` | Les **27 cas hors ligne** de `benchmark/cases.json` × 5 essais × démarrages (passif, mention seule) = 220 lignes, toutes `PASS`. Garde le registre : ajouter un cas hors ligne sans le câbler fait échouer le test. |
 
 ## Ce que couvrent les tests de P1
 

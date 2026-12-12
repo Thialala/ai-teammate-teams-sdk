@@ -41,4 +41,36 @@ public sealed class PlanSyncOptions
 
     /// <summary>Enables the isolated BRK209 UX smoke test (summary + collaborative action-item card).</summary>
     public bool UxSmokeTestEnabled { get; set; }
+
+    /// <summary>How much of a thread may be read and analysed. Beyond these budgets the agent abstains.</summary>
+    public ThreadWindowOptions Window { get; set; } = new();
+
+    /// <summary>How long a proposal can be approved. After that the card is inert ("Proposal expired").</summary>
+    public TimeSpan ProposalTimeToLive { get; set; } = TimeSpan.FromHours(24);
+
+    /// <summary>Where the extraction model lives. Only used when <see cref="LiveModelEnabled"/> is true.</summary>
+    public ModelOptions Model { get; set; } = new();
+}
+
+/// <summary>Bounded thread window (prompt P6: initially seven days, 40 messages and three pages).</summary>
+public sealed class ThreadWindowOptions
+{
+    /// <summary>Older messages are ignored: an old decision resurfacing is not a new decision.</summary>
+    public TimeSpan MaxAge { get; set; } = TimeSpan.FromDays(7);
+
+    /// <summary>A thread longer than this is "incomplete": the agent abstains rather than guess from a part of it.</summary>
+    public int MaxMessages { get; set; } = 40;
+
+    /// <summary>Page budget for the Graph reader (replies are paged). Used by the Graph implementation, not by the offline flow.</summary>
+    public int MaxPages { get; set; } = 3;
+}
+
+/// <summary>Identifiers of the existing Foundry model deployment. These are not secrets; credentials never live here.</summary>
+public sealed class ModelOptions
+{
+    /// <summary>Foundry project endpoint (https://...).</summary>
+    public string? ProjectEndpoint { get; set; }
+
+    /// <summary>Name of the existing model deployment.</summary>
+    public string? Deployment { get; set; }
 }

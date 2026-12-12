@@ -36,4 +36,8 @@
     <InternalsVisibleTo Include="PlanSync.Tests" />
   </ItemGroup>
 
+  <ItemGroup Label="The model contract is read from benchmark/: one single source for tests, offline runs and live runs">
+    <Content Include="..\..\benchmark\extraction.json" Link="extraction.json" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
 </Project>

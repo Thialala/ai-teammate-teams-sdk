@@ -37,7 +37,7 @@ public class ArchitectureTests
     private static readonly (string Name, Regex Pattern)[] SdkNamespaces =
     [
         (TeamsSdk, new Regex(@"(?<![\w.])Microsoft\.Teams\b")),
-        (AgentFramework, new Regex(@"(?<![\w.])Microsoft\.Agents\b")),
+        (AgentFramework, new Regex(@"(?<![\w.])Microsoft\.(Agents|Extensions\.AI)\b")),
         (AzureSdk, new Regex(@"(?<![\w.])Azure\.\w")),
         (OpenXml, new Regex(@"(?<![\w.])DocumentFormat\.OpenXml\b")),
     ];
@@ -72,6 +72,7 @@ public class ArchitectureTests
     [InlineData("Contracts", "namespace PlanSync.Contracts;\nusing Microsoft.Teams.Apps;", "Teams SDK")]
     [InlineData("Context", "namespace PlanSync.Modules.Context;\nvar c = new Azure.Identity.AzureCliCredential();", "Azure SDK")]
     [InlineData("Teams", "namespace PlanSync.Modules.Teams;\nusing Microsoft.Agents.AI;", "Agent Framework")]
+    [InlineData("Approval", "namespace PlanSync.Modules.Approval;\nusing Microsoft.Extensions.AI;", "Agent Framework")]
     [InlineData("Approval", "namespace PlanSync.Modules.Context;", "namespace")]
     [InlineData("Progress", "namespace PlanSync.Modules.Progress;\nvar h = PlanSync.TeamsSdkHost.SocketHost.RunAsync;", "host")]
     [InlineData("PlanDocument", "namespace PlanSync.Modules.PlanDocument;\nusing Microsoft.Teams.Apps;", "Teams SDK")]

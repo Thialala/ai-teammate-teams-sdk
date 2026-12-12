@@ -12,7 +12,8 @@ public sealed record ReplyPayload(string Text, string? AdaptiveCardJson = null);
 public interface IThreadReplyTransport
 {
     /// <param name="idempotencyKey">Lets an implementation drop a duplicate delivery of the same reply.</param>
-    Task ReplyAsync(ThreadAddress target, ReplyPayload content, string idempotencyKey, CancellationToken ct);
+    /// <returns>The ID of the posted message (it becomes the card ID of a proposal).</returns>
+    Task<string> ReplyAsync(ThreadAddress target, ReplyPayload content, string idempotencyKey, CancellationToken ct);
 }
 
 public enum StepState
