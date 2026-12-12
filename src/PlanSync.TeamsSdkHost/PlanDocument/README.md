@@ -10,4 +10,4 @@
 | P6 | Lecture via Graph (accès `read` sur le seul fichier) |
 | P8 | Remplacement contrôlé (garde de concurrence prouvée, sinon proposition seule) |
 
-Dépend de : `Contracts`, `DocumentFormat.OpenXml`.
+Dépend de : `Contracts`, `DocumentFormat.OpenXml`. N'utilise jamais un autre module (vérifié par `ArchitectureTests`). Seul dossier autorisé à utiliser Open XML.

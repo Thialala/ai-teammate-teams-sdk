@@ -8,4 +8,4 @@
 |---|---|
 | P2 | `IDecisionExtractor`, extracteur déterministe, extracteur MAF (désactivé par défaut), normalisation, comparaison |
 
-Dépend de : `Contracts`, Microsoft Agent Framework, Foundry (préversion), Azure.Identity.
+Dépend de : `Contracts`, Microsoft Agent Framework, Foundry (préversion), Azure.Identity. N'utilise jamais un autre module, ni le SDK Teams, ni Open XML (vérifié par `ArchitectureTests`).

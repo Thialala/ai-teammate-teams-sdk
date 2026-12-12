@@ -1,5 +1,5 @@
 using System.Text.Json;
-using PlanSync.TestSupport;
+using PlanSync.Tests.Support;
 
 namespace PlanSync.Tests;
 

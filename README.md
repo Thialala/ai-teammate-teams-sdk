@@ -6,6 +6,8 @@ Application « coéquipier » pour Microsoft Teams, en **C# / .NET 10**. Dans un
 
 ## État d'avancement
 
+> 📖 **Pour comprendre le code et les tests de P1 pas à pas : [`docs/Guide-de-lecture-P1.md`](./docs/Guide-de-lecture-P1.md).**
+
 | Phase | Contenu | État |
 |---|---|---|
 | P0 | Cadrage, faisabilité, conflits | ✅ validé |
@@ -17,24 +19,27 @@ Aucun appel cloud n'est fait par défaut : l'application démarre en `Transport=
 
 ## Structure
 
-| Dossier | Rôle |
-|---|---|
-| `src/PlanSync.Contracts` | Vocabulaire partagé (records, énumérations, interfaces). Ne dépend de rien. |
-| `src/PlanSync.Modules.Teams` | Adresse du fil, réponses en L2, cartes, clics (SDK Teams). |
-| `src/PlanSync.Modules.Context` | Fenêtre autorisée d'**un** fil, liste autorisée tenant / équipe / canal. |
-| `src/PlanSync.Modules.Decisions` | Extraction de candidats (MAF + Foundry) et comparaison typée en C#. |
-| `src/PlanSync.Modules.PlanDocument` | Lecture/écriture du tableau Word (Open XML). |
-| `src/PlanSync.Modules.Approval` | Propositions, approbateurs, expiration, unicité de l'écriture. |
-| `src/PlanSync.Modules.Progress` | Indicateur de progression natif Teams et son repli en carte. |
-| `src/PlanSync.TeamsSdkHost` | Hôte fin : choisit le mode de livraison (Socket ou HTTPS) et assemble les modules. |
-| `tests/` | `PlanSync.Tests` (xUnit) et `PlanSync.TestSupport` (fixtures partagées). |
-| `tools/PlanSync.FixtureBuilder` | Génère, **sans jamais écraser**, le Word synthétique et la grille de résultats. |
-| `benchmark/` | Jeu de recette de référence (cas, contrat d'extraction, fixture Word, grille). |
-| `appPackage/` | Manifeste Teams de **référence** et règles de conformité. |
-| `results/` | Résultats mesurés (rien avant P2). |
-| `docs/adr/` | Décisions d'architecture : pourquoi, et ce qui reste à prouver. |
+**Deux projets .NET seulement** : l'application et ses tests (pourquoi : [`docs/adr/0001`](./docs/adr/0001-solution-structure.md)). Les modules sont des **dossiers avec leur propre namespace** dans le projet applicatif.
+
+| Emplacement | Namespace | Rôle |
+|---|---|---|
+| `src/PlanSync.TeamsSdkHost/Contracts/` | `PlanSync.Contracts` | Vocabulaire partagé (records, énumérations, interfaces). N'utilise aucun module ni SDK. |
+| `src/PlanSync.TeamsSdkHost/Teams/` | `PlanSync.Modules.Teams` | Adresse du fil, réponses en L2, cartes, clics (SDK Teams). |
+| `src/PlanSync.TeamsSdkHost/Context/` | `PlanSync.Modules.Context` | Fenêtre autorisée d'**un** fil, liste autorisée tenant / équipe / canal. |
+| `src/PlanSync.TeamsSdkHost/Decisions/` | `PlanSync.Modules.Decisions` | Extraction de candidats (MAF + Foundry) et comparaison typée en C#. |
+| `src/PlanSync.TeamsSdkHost/PlanDocument/` | `PlanSync.Modules.PlanDocument` | Lecture/écriture du tableau Word (Open XML). |
+| `src/PlanSync.TeamsSdkHost/Approval/` | `PlanSync.Modules.Approval` | Propositions, approbateurs, expiration, unicité de l'écriture. |
+| `src/PlanSync.TeamsSdkHost/Progress/` | `PlanSync.Modules.Progress` | Indicateur de progression natif Teams et son repli en carte. |
+| `src/PlanSync.TeamsSdkHost/` (fichiers à la racine) | `PlanSync.TeamsSdkHost` | Hôte : choisit le mode de livraison (Socket ou HTTPS) et assemble les modules. |
+| `tests/PlanSync.Tests/` | `PlanSync.Tests` | Tests xUnit ; `Support/` contient le générateur du Word synthétique. |
+| `benchmark/` | | Jeu de recette de référence (cas, contrat d'extraction, fixture Word, grille). |
+| `appPackage/` | | Manifeste Teams de **référence** et règles de conformité. |
+| `results/` | | Résultats mesurés (rien avant P2). |
+| `docs/adr/` | | Décisions d'architecture : pourquoi, et ce qui reste à prouver. |
 
 Règle d'or du code : le **modèle ne fait que proposer des candidats**. Tout le reste (comparaison, égalité de valeurs, autorisation, adresse du fil, écriture) est du C# déterministe et testé.
+
+Règles de dépendance (vérifiées par `ArchitectureTests`) : un module n'utilise jamais un autre module ni l'hôte ; chaque SDK est confiné à ses dossiers (SDK Teams → `Teams/`, `Progress/`, hôte ; MAF/Azure → `Decisions/`, hôte ; Open XML → `PlanDocument/` seulement).
 
 ## Prérequis vérifiés
 
@@ -51,10 +56,9 @@ dotnet restore PlanSync.slnx --locked-mode
 
 # Lancer l'hôte : mode sûr par défaut, ne se connecte à rien
 dotnet run --project src/PlanSync.TeamsSdkHost --launch-profile PlanSync-Offline
-
-# Recréer les fichiers de référence manquants du dossier benchmark/ (ne remplace jamais un fichier existant)
-dotnet run --project tools/PlanSync.FixtureBuilder
 ```
+
+Les fichiers de `benchmark/` sont versionnés et immuables : en cas de perte, `git restore benchmark/`.
 
 Les profils `PlanSync-Socket` (pilote local) et `PlanSync-Https` (préparé, loopback seulement) existent dans `launchSettings.json` mais **ne doivent pas être lancés avant P3**.
 
@@ -64,6 +68,7 @@ Les profils `PlanSync-Socket` (pilote local) et `PlanSync-Https` (préparé, loo
 |---|---|
 | `SdkSurfaceTests` | Chaque méthode du SDK Teams 2.3.0 que nous utiliserons existe encore avec la bonne signature (plans, réponses en fil, clics de carte, Socket Mode). Une mise à jour qui casse l'API échoue ici, avec un message clair. |
 | `HostSafetyTests` | Tout est désactivé par défaut ; le profil HTTPS refuse toute adresse non locale ; aucun identifiant dans les profils de lancement. |
+| `ArchitectureTests` | Chaque dossier respecte son namespace, n'utilise aucun autre module et n'utilise que les SDK qui lui sont permis. Le détecteur est lui-même testé sur des exemples. |
 | `FixtureIntegrityTests` | Le Word synthétique contient `Beta launch = November 3` et `Pilot regions = 3` ; les cas, le contrat d'extraction et la grille `NOT_RUN` sont cohérents. |
 | `AppPackageTests` | Le manifeste de référence respecte les règles du pilote (portée `team`, un seul droit RSC, aucun `.All`). |
 | `WorkspaceIsolationTests` | Aucun projet ne référence quoi que ce soit hors de ce workspace ; aucun dépôt imbriqué. |

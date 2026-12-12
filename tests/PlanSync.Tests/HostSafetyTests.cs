@@ -2,7 +2,7 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using PlanSync.Contracts;
 using PlanSync.TeamsSdkHost;
-using PlanSync.TestSupport;
+using PlanSync.Tests.Support;
 
 namespace PlanSync.Tests;
 

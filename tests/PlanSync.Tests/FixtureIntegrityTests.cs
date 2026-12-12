@@ -1,7 +1,7 @@
 using System.Text.Json;
 using DocumentFormat.OpenXml.Packaging;
 using DocumentFormat.OpenXml.Wordprocessing;
-using PlanSync.TestSupport;
+using PlanSync.Tests.Support;
 
 namespace PlanSync.Tests;
 

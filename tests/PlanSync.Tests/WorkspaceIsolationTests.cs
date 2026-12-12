@@ -1,5 +1,5 @@
 using System.Xml.Linq;
-using PlanSync.TestSupport;
+using PlanSync.Tests.Support;
 
 namespace PlanSync.Tests;
 

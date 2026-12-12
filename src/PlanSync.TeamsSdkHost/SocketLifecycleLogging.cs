@@ -1,6 +1,9 @@
 using Microsoft.Teams.Apps;
 using Microsoft.Teams.Apps.SocketMode;
 
+// The SDK flags Socket Mode as experimental (public preview). Acknowledged here, and only in the files that use it.
+#pragma warning disable ExperimentalTeamsSocketMode
+
 namespace PlanSync.TeamsSdkHost;
 
 /// <summary>

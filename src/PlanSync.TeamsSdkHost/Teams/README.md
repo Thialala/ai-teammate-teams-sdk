@@ -9,4 +9,4 @@
 | P5 | `ThreadAddressResolver`, `SdkThreadReplyTransport` (`ctx.ReplyAsync` + `ReplyMode.Thread`, `teams.ReplyAsync` pour les envois différés) |
 | P8 | Gestion du clic `Action.Execute` et mise à jour de la carte partagée |
 
-Dépend de : `Contracts`, `Microsoft.Teams.Apps`.
+Dépend de : `Contracts`, `Microsoft.Teams.Apps`. N'utilise jamais un autre module (vérifié par `ArchitectureTests`).

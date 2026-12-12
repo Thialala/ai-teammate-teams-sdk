@@ -11,4 +11,4 @@
 
 État **en mémoire et jetable** : après redémarrage, toute proposition est inconnue donc inoffensive.
 
-Dépend de : `Contracts`.
+Dépend de : `Contracts` seulement. N'utilise jamais un autre module ni aucun SDK (vérifié par `ArchitectureTests`).

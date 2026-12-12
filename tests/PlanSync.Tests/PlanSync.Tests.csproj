@@ -11,11 +11,6 @@
   </ItemGroup>
 
   <ItemGroup>
-    <ProjectReference Include="..\PlanSync.TestSupport\PlanSync.TestSupport.csproj" />
-    <ProjectReference Include="..\..\src\PlanSync.Contracts\PlanSync.Contracts.csproj" />
-    <ProjectReference Include="..\..\src\PlanSync.Modules.Teams\PlanSync.Modules.Teams.csproj" />
-    <ProjectReference Include="..\..\src\PlanSync.Modules.PlanDocument\PlanSync.Modules.PlanDocument.csproj" />
-    <ProjectReference Include="..\..\src\PlanSync.Modules.Decisions\PlanSync.Modules.Decisions.csproj" />
     <ProjectReference Include="..\..\src\PlanSync.TeamsSdkHost\PlanSync.TeamsSdkHost.csproj" />
   </ItemGroup>
 

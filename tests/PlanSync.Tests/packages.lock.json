@@ -784,69 +784,15 @@
           "xunit.extensibility.core": "[2.9.3]"
         }
       },
-      "plansync.contracts": {
-        "type": "Project"
-      },
-      "plansync.modules.approval": {
-        "type": "Project",
-        "dependencies": {
-          "PlanSync.Contracts": "[1.0.0, )"
-        }
-      },
-      "plansync.modules.context": {
-        "type": "Project",
-        "dependencies": {
-          "PlanSync.Contracts": "[1.0.0, )"
-        }
-      },
-      "plansync.modules.decisions": {
+      "plansync.teamssdkhost": {
         "type": "Project",
         "dependencies": {
           "Azure.AI.Projects": "[3.0.0, )",
           "Azure.Identity": "[1.21.0, )",
+          "DocumentFormat.OpenXml": "[3.5.1, )",
           "Microsoft.Agents.AI": "[1.29.0, )",
           "Microsoft.Agents.AI.Foundry": "[1.29.0-preview.261207.1, )",
-          "PlanSync.Contracts": "[1.0.0, )"
-        }
-      },
-      "plansync.modules.plandocument": {
-        "type": "Project",
-        "dependencies": {
-          "DocumentFormat.OpenXml": "[3.5.1, )",
-          "PlanSync.Contracts": "[1.0.0, )"
-        }
-      },
-      "plansync.modules.progress": {
-        "type": "Project",
-        "dependencies": {
-          "Microsoft.Teams.Apps": "[2.3.0, )",
-          "PlanSync.Contracts": "[1.0.0, )"
-        }
-      },
-      "plansync.modules.teams": {
-        "type": "Project",
-        "dependencies": {
-          "Microsoft.Teams.Apps": "[2.3.0, )",
-          "PlanSync.Contracts": "[1.0.0, )"
-        }
-      },
-      "plansync.teamssdkhost": {
-        "type": "Project",
-        "dependencies": {
-          "Microsoft.Teams.Apps": "[2.3.0, )",
-          "PlanSync.Contracts": "[1.0.0, )",
-          "PlanSync.Modules.Approval": "[1.0.0, )",
-          "PlanSync.Modules.Context": "[1.0.0, )",
-          "PlanSync.Modules.Decisions": "[1.0.0, )",
-          "PlanSync.Modules.PlanDocument": "[1.0.0, )",
-          "PlanSync.Modules.Progress": "[1.0.0, )",
-          "PlanSync.Modules.Teams": "[1.0.0, )"
-        }
-      },
-      "plansync.testsupport": {
-        "type": "Project",
-        "dependencies": {
-          "DocumentFormat.OpenXml": "[3.5.1, )"
+          "Microsoft.Teams.Apps": "[2.3.0, )"
         }
       },
       "Azure.AI.Projects": {

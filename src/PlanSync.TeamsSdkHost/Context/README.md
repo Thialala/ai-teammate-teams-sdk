@@ -9,4 +9,4 @@
 | P2 | Politique de périmètre (`ScopePolicy`) et fenêtre de messages hors ligne (faux lecteur) |
 | P4 | Lecteur Graph réel (jeton application de l'identité consentie RSC) |
 
-Dépend de : `Contracts`.
+Dépend de : `Contracts` seulement. N'utilise jamais un autre module ni aucun SDK (vérifié par `ArchitectureTests`).

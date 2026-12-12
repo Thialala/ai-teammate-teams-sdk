@@ -1,19 +1,8 @@
 <Solution>
   <Folder Name="/src/">
-    <Project Path="src/PlanSync.Contracts/PlanSync.Contracts.csproj" />
-    <Project Path="src/PlanSync.Modules.Approval/PlanSync.Modules.Approval.csproj" />
-    <Project Path="src/PlanSync.Modules.Context/PlanSync.Modules.Context.csproj" />
-    <Project Path="src/PlanSync.Modules.Decisions/PlanSync.Modules.Decisions.csproj" />
-    <Project Path="src/PlanSync.Modules.PlanDocument/PlanSync.Modules.PlanDocument.csproj" />
-    <Project Path="src/PlanSync.Modules.Progress/PlanSync.Modules.Progress.csproj" />
-    <Project Path="src/PlanSync.Modules.Teams/PlanSync.Modules.Teams.csproj" />
     <Project Path="src/PlanSync.TeamsSdkHost/PlanSync.TeamsSdkHost.csproj" />
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/PlanSync.Tests/PlanSync.Tests.csproj" />
-    <Project Path="tests/PlanSync.TestSupport/PlanSync.TestSupport.csproj" />
-  </Folder>
-  <Folder Name="/tools/">
-    <Project Path="tools/PlanSync.FixtureBuilder/PlanSync.FixtureBuilder.csproj" />
   </Folder>
 </Solution>

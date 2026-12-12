@@ -2,7 +2,7 @@ using DocumentFormat.OpenXml;
 using DocumentFormat.OpenXml.Packaging;
 using DocumentFormat.OpenXml.Wordprocessing;
 
-namespace PlanSync.TestSupport;
+namespace PlanSync.Tests.Support;
 
 /// <summary>
 /// Builds the SYNTHETIC launch plan used everywhere in the tests: a short document with a two-column

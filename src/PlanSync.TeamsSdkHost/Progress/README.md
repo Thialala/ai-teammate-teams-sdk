@@ -10,4 +10,4 @@
 |---|---|
 | P7 | `SdkProgressPlan` (`Plan.CreateFromContext`), `CardProgressFallback`, tests de clôture et de Stop |
 
-Dépend de : `Contracts`, `Microsoft.Teams.Apps`.
+Dépend de : `Contracts`, `Microsoft.Teams.Apps`. N'utilise jamais un autre module (vérifié par `ArchitectureTests`).

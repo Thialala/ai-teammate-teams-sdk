@@ -1,4 +1,4 @@
-namespace PlanSync.TestSupport;
+namespace PlanSync.Tests.Support;
 
 /// <summary>Finds the workspace root (the folder that holds global.json) from wherever a test runs.</summary>
 public static class WorkspaceRoot
