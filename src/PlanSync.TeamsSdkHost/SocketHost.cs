@@ -52,10 +52,11 @@ internal static class SocketHost
         TeamsBotApplication teamsApp = host.UseTeamsBotApplication();
         ILogger logger = host.Services.GetRequiredService<ILoggerFactory>().CreateLogger("PlanSync.Socket");
         string tenantId = builder.Configuration["AzureAd:TenantId"]!;
+        string appId = builder.Configuration["AzureAd:ClientId"]!;
 
-        if (options.ConnectivityProbeEnabled && options.ThreadReadCheckEnabled)
+        if (EnabledChecks(options) > 1)
         {
-            logger.LogError("[socket] The connectivity probe and the thread-read check cannot run together: enable one of them.");
+            logger.LogError("[socket] Only one check can run at a time (probe, thread-read check, thread-reply check): enable one of them.");
             return ExitCodes.InvalidConfiguration;
         }
 
@@ -66,28 +67,52 @@ internal static class SocketHost
             logger.LogInformation("[probe] Connectivity probe is ON: it answers an @mention with a fixed text and reads nothing.");
         }
 
-        // The Graph client lives as long as the host; it is only used by the thread-read check for now.
+        // The Graph client and the per-thread work queue live as long as the host. Disposing the queue at the end
+        // cancels the background work still running and drops what is still waiting.
         using HttpClient graphHttp = GraphThreadReader.CreateHttpClient();
+        await using ThreadWorkQueue threadQueue = new(
+            options.MaxQueuedRunsPerThread,
+            (thread, e) => logger.LogError(
+                "[queue] Background work failed in thread {Tag} ({ErrorType}).", ThreadReplyCheck.ThreadTag(thread), e.GetType().Name));
 
-        if (options.ThreadReadCheckEnabled)
+        if (options.ThreadReadCheckEnabled || options.ThreadReplyCheckEnabled)
         {
             ChannelScope? allowList = options.Binding.ToChannelScope();
             if (allowList is null || !string.Equals(allowList.TenantId, tenantId, StringComparison.OrdinalIgnoreCase))
             {
                 // Without an allow-list nothing may be read; a binding to another tenant than the bot's is a mistake.
                 logger.LogError(
-                    "[rsc-check] PlanSync:Binding:TenantId, TeamId and ChannelId must be set (user-secrets), "
+                    "[socket] PlanSync:Binding:TenantId, TeamId and ChannelId must be set (user-secrets), "
                     + "and the tenant must be the bot's tenant (AzureAd:TenantId). Nothing was started.");
                 return ExitCodes.InvalidConfiguration;
             }
 
             GraphThreadReader reader = new(graphHttp, BotGraphTokenSource.FromServices(host.Services, tenantId), options.Window);
-            ThreadReadCheck check = new(allowList, options.Window, reader, TimeProvider.System);
 
-            ThreadReadCheckHandler.Register(teamsApp, builder.Configuration["AzureAd:ClientId"]!, check, logger, TimeProvider.System);
-            logger.LogInformation(
-                "[rsc-check] Thread-read check is ON: a mention in the bound channel reads that thread through Graph and "
-                + "answers with counts; any other message is only counted.");
+            if (options.ThreadReadCheckEnabled)
+            {
+                ThreadReadCheck check = new(allowList, options.Window, reader, TimeProvider.System);
+                ThreadReadCheckHandler.Register(teamsApp, appId, check, logger, TimeProvider.System);
+                logger.LogInformation(
+                    "[rsc-check] Thread-read check is ON: a mention in the bound channel reads that thread through Graph and "
+                    + "answers with counts; any other message is only counted.");
+            }
+            else
+            {
+                ThreadReplyCheck check = new(
+                    allowList,
+                    threadQueue,
+                    SdkThreadReplyTransport.ForSdk(teamsApp, appId),
+                    reader,
+                    TimeProvider.System,
+                    options.ThreadReplyCheckDelay,
+                    run => ThreadReplyCheckHandler.LogRun(logger, run));
+                ThreadReplyCheckHandler.Register(teamsApp, appId, check, logger, TimeProvider.System);
+                logger.LogInformation(
+                    "[thread-check] Thread-reply check is ON: a mention in the bound channel gets a reply {Delay} s later, "
+                    + "from background work, and its place under the root is checked through Graph.",
+                    options.ThreadReplyCheckDelay.TotalSeconds);
+            }
         }
 
         SocketLifecycleLogging.Attach(teamsApp, logger);
@@ -110,4 +135,8 @@ internal static class SocketHost
     }
 
     private static string FirstLine(string message) => message.ReplaceLineEndings("\n").Split('\n')[0];
+
+    /// <summary>How many diagnostic checks are switched on. Each one registers its own message handler: only one may run.</summary>
+    internal static int EnabledChecks(PlanSyncOptions options)
+        => new[] { options.ConnectivityProbeEnabled, options.ThreadReadCheckEnabled, options.ThreadReplyCheckEnabled }.Count(on => on);
 }

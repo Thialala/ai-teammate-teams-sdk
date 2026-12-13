@@ -6,7 +6,7 @@ Application « coéquipier » pour Microsoft Teams, en **C# / .NET 10**. Dans un
 
 ## État d'avancement
 
-> 📖 **Pour comprendre le code et les tests pas à pas :** [`docs/Guide-de-lecture-P1.md`](./docs/Guide-de-lecture-P1.md) (fondations), [`docs/Guide-de-lecture-P2.md`](./docs/Guide-de-lecture-P2.md) (cœur métier hors ligne), [`docs/Guide-de-lecture-P3.md`](./docs/Guide-de-lecture-P3.md) (connexion Teams) puis [`docs/Guide-de-lecture-P4.md`](./docs/Guide-de-lecture-P4.md) (lecture RSC d'un fil).
+> 📖 **Pour comprendre le code et les tests pas à pas :** [`docs/Guide-de-lecture-P1.md`](./docs/Guide-de-lecture-P1.md) (fondations), [`docs/Guide-de-lecture-P2.md`](./docs/Guide-de-lecture-P2.md) (cœur métier hors ligne), [`docs/Guide-de-lecture-P3.md`](./docs/Guide-de-lecture-P3.md) (connexion Teams), [`docs/Guide-de-lecture-P4.md`](./docs/Guide-de-lecture-P4.md) (lecture RSC d'un fil) puis [`docs/Guide-de-lecture-P5.md`](./docs/Guide-de-lecture-P5.md) (réponses différées dans le bon fil).
 
 | Phase | Contenu | État |
 |---|---|---|
@@ -14,12 +14,14 @@ Application « coéquipier » pour Microsoft Teams, en **C# / .NET 10**. Dans un
 | P1 | Solution .NET, tests, fichiers de référence locaux | ✅ terminé (voir `docs/adr/`) |
 | P2 | Cœur métier hors Teams : lecture/écriture Word, fenêtre de fil, extraction, comparaison, approbation, 27 cas hors ligne | ✅ terminé (ADR 0006) |
 | P3 | Connexion Teams en Socket Mode, sonde de connectivité, échec d'authentification journalisé sans contenu | ✅ terminé : réponse visible dans un fil Teams, y compris après redémarrage ; échec d'authentification propre (ADR 0007) |
-| **P4** | **RSC : liste autorisée avant Graph, réception passive comptée, lecture racine + réponses, refus hors consentement** | ✅ **terminé avec deux réserves** : réception passive, lecture de la racine et des réponses, et refus hors liste prouvés sur le tenant. Les refus côté Graph (équipe sans consentement, autre identité) ne sont pas prouvés (ADR 0008). |
-| P5 → P10 | Fils, progression, approbation, mode passif, exploitation | à faire, une phase à la fois sur accord |
+| P4 | RSC : liste autorisée avant Graph, réception passive comptée, lecture racine + réponses, refus hors consentement | ✅ terminé avec deux réserves : réception passive, lecture de la racine et des réponses, et refus hors liste prouvés sur le tenant. Les refus côté Graph (équipe sans consentement, autre identité) ne sont pas prouvés (ADR 0008). |
+| **P5** | **Fils : réponse différée en L2 sous la bonne racine, adresse vérifiée, un traitement à la fois par fil, aucun mélange** | 🟡 **code et tests hors ligne terminés** ; preuve sur le tenant (`PlanSync-ThreadCheck`) à faire sur accord. Test UX Ignite (« P5b ») séparé : il exige un appel réel au modèle (ADR 0009). |
+| P6 → P10 | Proposition sur mention, progression, approbation, mode passif, exploitation | à faire, une phase à la fois sur accord |
 
-Aucun appel cloud n'est fait par défaut : l'application démarre en `Transport=Disabled`, ne se connecte à rien, n'écrit rien. **Le cœur métier existe et est testé, mais l'hôte ne le branche pas encore sur Teams** (P5 → P6). Deux profils se connectent à Teams, chacun pour une seule vérification :
+Aucun appel cloud n'est fait par défaut : l'application démarre en `Transport=Disabled`, ne se connecte à rien, n'écrit rien. **Le cœur métier existe et est testé, mais l'hôte ne le branche pas encore sur Teams** (P6). Trois profils se connectent à Teams, chacun pour une seule vérification :
 - `PlanSync-Probe` répond à une @mention par un texte fixe ;
-- `PlanSync-RscCheck` relit le fil mentionné par Graph et ne répond que par des comptes.
+- `PlanSync-RscCheck` relit le fil mentionné par Graph et ne répond que par des comptes ;
+- `PlanSync-ThreadCheck` répond 5 s plus tard, en arrière-plan, sous la racine du fil mentionné, puis vérifie sa place par Graph.
 
 > ⚠️ **Honnêteté sur P2.** Les 27 cas « hors ligne » passent avec un extracteur **à règles** écrit pour la recette : il valide la **chaîne** (périmètre → fenêtre → vérification → proposition → approbation → écriture), **pas la qualité d'un vrai modèle**. Les modes `live-model` et Teams restent `NOT_RUN` : ils exigent votre accord explicite (modèle, tenant).
 
@@ -30,14 +32,14 @@ Aucun appel cloud n'est fait par défaut : l'application démarre en `Transport=
 | Emplacement | Namespace | Rôle |
 |---|---|---|
 | `src/PlanSync.TeamsSdkHost/Contracts/` | `PlanSync.Contracts` | Vocabulaire partagé (records, énumérations, interfaces). N'utilise aucun module ni SDK. |
-| `src/PlanSync.TeamsSdkHost/Teams/` | `PlanSync.Modules.Teams` | Lecture d'une `Activity` en contexte de confiance (`InboundMessageReader`), adresse du fil, réponses en L2, cartes, clics (SDK Teams). |
+| `src/PlanSync.TeamsSdkHost/Teams/` | `PlanSync.Modules.Teams` | Lecture d'une `Activity` en contexte de confiance (`InboundMessageReader`), vérification de l'adresse du fil, réponses différées en L2 (`SdkThreadReplyTransport`), cartes, clics (SDK Teams). |
 | `src/PlanSync.TeamsSdkHost/Graph/` | `PlanSync.Modules.Graph` | Lecture d'**un** fil par Microsoft Graph (racine + réponses) avec l'identité du bot. `HttpClient` seulement, aucun SDK. |
 | `src/PlanSync.TeamsSdkHost/Context/` | `PlanSync.Modules.Context` | Fenêtre autorisée d'**un** fil, liste autorisée tenant / équipe / canal. |
 | `src/PlanSync.TeamsSdkHost/Decisions/` | `PlanSync.Modules.Decisions` | Extraction de candidats (MAF + Foundry, ou extracteur à règles hors ligne) et comparaison typée en C#. |
 | `src/PlanSync.TeamsSdkHost/PlanDocument/` | `PlanSync.Modules.PlanDocument` | Lecture/écriture du tableau Word (Open XML). |
 | `src/PlanSync.TeamsSdkHost/Approval/` | `PlanSync.Modules.Approval` | Propositions, approbateurs, expiration, unicité de l'écriture. |
 | `src/PlanSync.TeamsSdkHost/Progress/` | `PlanSync.Modules.Progress` | Indicateur de progression natif Teams et son repli en carte. |
-| `src/PlanSync.TeamsSdkHost/Flow/` | `PlanSync.TeamsSdkHost.Flow` | **Chef d'orchestre** (hôte) : enchaîne les modules dans l'ordre sûr. `ThreadDecisionFlow` (message → proposition) et `ApprovalFlow` (clic → écriture). Seul endroit qui connaît tous les modules. |
+| `src/PlanSync.TeamsSdkHost/Flow/` | `PlanSync.TeamsSdkHost.Flow` | **Chef d'orchestre** (hôte) : enchaîne les modules dans l'ordre sûr. `ThreadDecisionFlow` (message → proposition), `ApprovalFlow` (clic → écriture) et `ThreadWorkQueue` (un traitement à la fois par fil, en arrière-plan). Seul endroit qui connaît tous les modules. |
 | `src/PlanSync.TeamsSdkHost/` (fichiers à la racine) | `PlanSync.TeamsSdkHost` | Hôte : choisit le mode de livraison (Socket ou HTTPS) et assemble les modules. |
 | `tests/PlanSync.Tests/` | `PlanSync.Tests` | Tests xUnit ; `Support/` contient le Word synthétique, les faux (fil, Word, transport, modèle, horloge) et le banc d'essai. |
 | `benchmark/` | | Jeu de recette de référence (cas, contrat d'extraction, fixture Word, grille). **Immuable.** |
@@ -56,7 +58,7 @@ Règles de dépendance (vérifiées par `ArchitectureTests`) : un module n'utili
 ## Commandes
 
 ```powershell
-# Compiler et lancer tous les tests (hors ligne, aucun cloud) : 312 tests
+# Compiler et lancer tous les tests (hors ligne, aucun cloud) : 344 tests
 dotnet test PlanSync.slnx
 
 # Seulement les 27 cas de recette hors ligne
@@ -84,11 +86,20 @@ Les profils suivants se connectent à Teams ou s'y préparent :
 - `PlanSync-Socket` : pilote local ;
 - `PlanSync-Probe` : Socket Mode + sonde de connectivité (P3) ;
 - `PlanSync-RscCheck` : Socket Mode + vérification de lecture RSC (P4) ;
+- `PlanSync-ThreadCheck` : Socket Mode + vérification des réponses différées dans le bon fil (P5) ;
 - `PlanSync-Https` : préparé, loopback seulement.
 
 La commande d'opérateur `graph-check` lit un fil désigné par Graph (P4, voir le guide de lecture).
 
 Ne les lancez que sur accord, avec les identifiants dans `dotnet user-secrets` (voir « Secrets »). `PlanSync-Offline` ne se connecte à rien.
+
+## Ce que couvrent les tests de P5
+
+| Fichier de test | Ce qu'il garantit |
+|---|---|
+| `ThreadTransportTests` | **Adresse** : les sept raisons de refus (autre application, tenant / équipe / canal / racine absents, `conversation.id` complet, adresse de service non `https`), et un refus n'envoie rien. **Transport différé** : canal, racine et adresse de service du **propre** fil ; 32 appels simultanés avec la même clé → une publication ; une clé jamais réutilisée pour un autre fil ; un échec n'est pas réessayé ; un identifiant absent est une erreur. **File par fil** : ordre, un travail à la fois, fils en parallèle, limite d'attente, échec isolé, arrêt propre, 8 fils × 25 travaux sans chevauchement. **Vérification P5** : mention en racine ou en réponse → réponse sous la racine vérifiée par Graph ; deux fils entrelacés avec des adresses de service différentes → aucun mélange, numérotation propre à chaque fil ; hors liste et passif → rien en file, 0 lecture ; réponse introuvable, lecture refusée, adresse refusée. |
+| `ArchitectureTests` | (ajout) Aucun dossier ayant accès au SDK Teams n'appelle `SendAsync` ou `SendActivityAsync` (qui pourraient publier au niveau du canal). |
+| `HostSafetyTests`, `TeamsDeliveryTests` | (ajouts) Vérification P5 désactivée par défaut, délai de 5 s, 8 travaux en attente au plus par fil ; deux vérifications activées ensemble sont détectées (l'hôte refuse de démarrer) ; seul `PlanSync-ThreadCheck` l'active. |
 
 ## Ce que couvrent les tests de P4
 

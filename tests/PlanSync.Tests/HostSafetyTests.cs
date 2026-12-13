@@ -53,6 +53,19 @@ public class HostSafetyTests
         Assert.DoesNotContain("AzureAd__", launchSettings, StringComparison.OrdinalIgnoreCase);
     }
 
+    [Theory]
+    [InlineData(true, true, false)]
+    [InlineData(true, false, true)]
+    [InlineData(false, true, true)]
+    [InlineData(true, true, true)]
+    public void Two_diagnostic_checks_switched_on_together_are_detected_so_the_host_refuses_to_start(bool probe, bool read, bool reply)
+    {
+        // Each check registers its own message handler: two of them would both answer the same mention.
+        PlanSyncOptions options = new() { ConnectivityProbeEnabled = probe, ThreadReadCheckEnabled = read, ThreadReplyCheckEnabled = reply };
+
+        Assert.True(SocketHost.EnabledChecks(options) > 1);
+    }
+
     private static void AssertEverythingIsOff(PlanSyncOptions options)
     {
         Assert.Equal(TransportMode.Disabled, options.Transport);
@@ -63,6 +76,11 @@ public class HostSafetyTests
         Assert.False(options.UxSmokeTestEnabled);
         Assert.False(options.ConnectivityProbeEnabled);
         Assert.False(options.ThreadReadCheckEnabled);
+        Assert.False(options.ThreadReplyCheckEnabled);
+        Assert.Equal(0, SocketHost.EnabledChecks(options));
+
+        // The P5 check waits a few seconds before replying, and one thread cannot pile up unbounded work.
+        Assert.Equal((TimeSpan.FromSeconds(5), 8), (options.ThreadReplyCheckDelay, options.MaxQueuedRunsPerThread));
 
         // No allow-list is shipped: without the tenant, team and channel IDs (user-secrets), nothing can be read.
         Assert.Null(options.Binding.ToChannelScope());

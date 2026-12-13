@@ -35,6 +35,15 @@
         "PlanSync__ThreadReadCheckEnabled": "true"
       }
     },
+    "PlanSync-ThreadCheck": {
+      "commandName": "Project",
+      "environmentVariables": {
+        "DOTNET_ENVIRONMENT": "Development",
+        "ASPNETCORE_ENVIRONMENT": "Development",
+        "PlanSync__Transport": "Socket",
+        "PlanSync__ThreadReplyCheckEnabled": "true"
+      }
+    },
     "PlanSync-Https": {
       "commandName": "Project",
       "applicationUrl": "https://localhost:5443",

@@ -58,6 +58,25 @@ public class ArchitectureTests
     }
 
     [Fact]
+    public void Code_that_can_reach_the_teams_sdk_never_sends_a_message_that_could_land_at_channel_level()
+    {
+        // SendAsync (app level or turn level) posts to a conversation as given: without a reply chain it creates a new
+        // message at channel level. PlanSync only REPLIES into a thread (guide §3), through ReplyAsync. The scan covers
+        // the folders allowed to use the Teams SDK; elsewhere a SendAsync is an HTTP call (Graph). Comments are ignored.
+        string[] teamsFolders = [.. AllowedSdks.Where(a => a.Value.Contains(TeamsSdk)).Select(a => a.Key)];
+        (string Folder, string RelativePath, string Source)[] files = [.. ReadApplicationSources().Where(f => teamsFolders.Contains(f.Folder))];
+        Assert.Contains(files, f => f.Folder == "Teams");
+
+        string[] offenders = [.. files
+            .Where(f => Regex.IsMatch(
+                Regex.Replace(f.Source, @"/\*.*?\*/|//[^\r\n]*", string.Empty, RegexOptions.Singleline),
+                @"\.Send(Activity)?Async\s*\("))
+            .Select(f => f.RelativePath)];
+
+        Assert.Empty(offenders);
+    }
+
+    [Fact]
     public void Every_module_folder_exists_and_explains_its_role()
     {
         foreach (string module in Modules)

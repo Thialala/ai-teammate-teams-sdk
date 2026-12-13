@@ -55,6 +55,19 @@ public sealed class PlanSyncOptions
     /// </summary>
     public bool ThreadReadCheckEnabled { get; set; }
 
+    /// <summary>
+    /// P5 only: on a real @mention in the bound channel, reply LATER, from background work, through the delayed transport,
+    /// then check through Graph that the reply is one of the root's replies. It reads no content and analyses nothing.
+    /// Off by default; the launch profile PlanSync-ThreadCheck turns it on. It cannot run together with another check.
+    /// </summary>
+    public bool ThreadReplyCheckEnabled { get; set; }
+
+    /// <summary>P5 check: how long the background run waits before replying (proves the reply is sent outside the turn).</summary>
+    public TimeSpan ThreadReplyCheckDelay { get; set; } = TimeSpan.FromSeconds(5);
+
+    /// <summary>Work waiting for a busy thread beyond this number is dropped (counted). Threads never wait for each other.</summary>
+    public int MaxQueuedRunsPerThread { get; set; } = 8;
+
     /// <summary>The pilot binding: which tenant, team and channel the agent may look at (and, from P6, which plan).</summary>
     public PlanBindingOptions Binding { get; set; } = new();
 

@@ -15,6 +15,7 @@ Teams livre les activités soit par **Socket Mode** (WebSockets sortants ouverts
 ## Décisions
 1. **Accuser réception vite, travailler en arrière-plan.** Un handler ne fait jamais Graph + modèle + Word dans le délai de réponse. Il valide l'identité et le périmètre, mémorise le déclencheur, répond, puis traite dans une tâche suivie (annulable à l'arrêt). Cela vaut aussi pour `Approve` : réponse d'invoke immédiate (état « en cours »), écriture et mise à jour de la carte ensuite.
 2. **Un traitement à la fois par fil** (sérialisation), avec une courte coalescence configurable des messages rapprochés. Les messages de fils différents sont traités indépendamment.
+   *Note P5 (ADR 0009) : la sérialisation par fil existe (`Flow/ThreadWorkQueue`). La coalescence est reportée à P9 : elle ne sert qu'au mode passif, où plusieurs messages rapprochés doivent donner une seule analyse.*
 3. **Dédoublonnage par `activity.id`** avant tout traitement, et par ensemble de changements canonique + version du plan à l'intérieur d'un fil.
 4. **Pas de nouveau message racine.** Si le contexte du fil (racine, canal, équipe, tenant) ne peut pas être vérifié, on ne publie rien. Aucun repli vers un envoi de niveau supérieur.
 5. **État en mémoire, jetable, une seule instance.** Une proposition inconnue, expirée, remplacée ou perdue ne peut jamais écrire. On ne promet pas « exactement une fois » entre plusieurs instances ni après redémarrage sans preuve : si une coordination sûre est impossible, on reste au stade proposition et on décrit la modification minimale à prévoir.
