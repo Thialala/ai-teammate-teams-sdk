@@ -205,9 +205,11 @@ public class TeamsDeliveryTests
             Assert.Equal(profile.Name == "PlanSync-Probe" ? "true" : null, Setting("PlanSync__ConnectivityProbeEnabled"));
             Assert.Equal(profile.Name == "PlanSync-RscCheck" ? "true" : null, Setting("PlanSync__ThreadReadCheckEnabled"));
             Assert.Equal(profile.Name == "PlanSync-ThreadCheck" ? "true" : null, Setting("PlanSync__ThreadReplyCheckEnabled"));
+
+            // Only the profile named for it reaches the real model (and costs tokens).
+            Assert.Equal(profile.Name == "PlanSync-LiveModel" ? "true" : null, Setting("PlanSync__LiveModelEnabled"));
             Assert.Null(Setting("PlanSync__WritesEnabled"));
             Assert.Null(Setting("PlanSync__PassiveProcessingEnabled"));
-            Assert.Null(Setting("PlanSync__LiveModelEnabled"));
         }
     }
 }

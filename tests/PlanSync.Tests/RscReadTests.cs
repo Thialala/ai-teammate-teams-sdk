@@ -136,20 +136,10 @@ public class RscReadTests
 
     // ---- Reading a thread through Graph ------------------------------------------------------------
 
-    private sealed class FixedToken(string token) : IGraphTokenSource
-    {
-        public Task<string> GetAccessTokenAsync(CancellationToken ct) => Task.FromResult(token);
-    }
-
-    private sealed class NoToken : IGraphTokenSource
-    {
-        public Task<string> GetAccessTokenAsync(CancellationToken ct) => throw new InvalidOperationException("no credential");
-    }
-
     private static GraphThreadReader Reader(FakeGraphHandler graph, IGraphTokenSource? tokens = null, int maxPages = 3, List<TimeSpan>? waits = null)
         => new(
             graph.Client(),
-            tokens ?? new FixedToken("token-123"),
+            tokens ?? new FixedGraphToken(),
             new ThreadWindowOptions { MaxPages = maxPages },
             (wait, _) =>
             {
@@ -277,7 +267,7 @@ public class RscReadTests
     {
         FakeGraphHandler graph = new(_ => throw new InvalidOperationException("Graph must not be called."));
 
-        ThreadWindow window = await Reader(graph, tokens: new NoToken()).ReadAsync(Thread, CancellationToken.None);
+        ThreadWindow window = await Reader(graph, tokens: new NoGraphToken()).ReadAsync(Thread, CancellationToken.None);
 
         Assert.Equal(ThreadReadIssue.NoToken, window.Issue);
         Assert.Empty(graph.Requests);

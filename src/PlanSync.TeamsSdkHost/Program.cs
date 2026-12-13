@@ -20,10 +20,18 @@ IConfiguration bootstrap = new ConfigurationBuilder()
 PlanSyncOptions options = bootstrap.GetSection(PlanSyncOptions.SectionName).Get<PlanSyncOptions>()
     ?? new PlanSyncOptions();
 
-// Operator command (P4): read one thread through Graph once and print codes and counts. See GraphReadCheckCommand.
-if (args is [GraphReadCheckCommand.Name, ..])
+// Operator commands: one action, codes and counts printed, then exit. None of them listens to Teams.
+//   graph-check (P4)  read one thread through Graph            see GraphReadCheckCommand
+//   plan-check  (P6)  read the bound plan file through Graph   see PlanCheckCommand
+//   model-check (P6)  two real model calls on synthetic data   see ModelCheckCommand
+switch (args)
 {
-    return await GraphReadCheckCommand.RunAsync(args[1..], options);
+    case [GraphReadCheckCommand.Name, ..]:
+        return await GraphReadCheckCommand.RunAsync(args[1..], options);
+    case [PlanCheckCommand.Name, ..]:
+        return await PlanCheckCommand.RunAsync(args[1..], options);
+    case [ModelCheckCommand.Name, ..]:
+        return await ModelCheckCommand.RunAsync(args[1..], options);
 }
 
 switch (options.Transport)

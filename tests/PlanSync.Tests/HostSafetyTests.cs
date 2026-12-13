@@ -85,6 +85,10 @@ public class HostSafetyTests
         // No allow-list is shipped: without the tenant, team and channel IDs (user-secrets), nothing can be read.
         Assert.Null(options.Binding.ToChannelScope());
 
+        // No plan file either, and nobody has confirmed that the channel may see it: the pilot cannot start (P6).
+        Assert.Null(options.Binding.ToPlanBinding());
+        Assert.False(options.Binding.PlanVisibleToChannelMembers);
+
         // No model is configured by default, and the windows are bounded.
         Assert.Null(options.Model.ProjectEndpoint);
         Assert.Null(options.Model.Deployment);

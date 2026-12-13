@@ -13,4 +13,10 @@ internal static class ExitCodes
 
     /// <summary>graph-check: the thread could not be read completely (denied, not found, throttled...).</summary>
     public const int ThreadNotRead = 4;
+
+    /// <summary>plan-check: the file was not read as a plan (refused, missing, not a Word plan table...).</summary>
+    public const int PlanNotRead = 5;
+
+    /// <summary>model-check: the model call failed, or its verified answer differs from what the synthetic thread expects.</summary>
+    public const int ModelCheckFailed = 6;
 }

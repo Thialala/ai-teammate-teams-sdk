@@ -37,6 +37,23 @@ public enum PlanDocumentProblem
 
     /// <summary>The new value is empty or contains control characters (line breaks, tabs...).</summary>
     InvalidNewValue,
+
+    // ---- Reading the file through Graph (P6). Same rule: a code, never a byte of the file. ----
+
+    /// <summary>Graph refused this app the file (401 or 403): no grant on it, or the consent was revoked.</summary>
+    AccessDenied,
+
+    /// <summary>The file does not exist for this identity (404): deleted, or moved to another library.</summary>
+    NotFound,
+
+    /// <summary>The file could not be fetched now: throttled, network error, or an unexpected answer.</summary>
+    Unavailable,
+
+    /// <summary>The file changed while it was downloaded: the bytes may not match the version, so they are not used.</summary>
+    ChangedWhileReading,
+
+    /// <summary>The item is a folder, not a Word document, or larger than the read budget.</summary>
+    NotAPlanFile,
 }
 
 public sealed class PlanDocumentException(PlanDocumentProblem problem, int? row = null)

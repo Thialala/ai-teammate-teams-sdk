@@ -1,6 +1,4 @@
 using System.Collections.Concurrent;
-using System.Security.Cryptography;
-using System.Text;
 using PlanSync.Contracts;
 using PlanSync.Modules.Context;
 using PlanSync.Modules.Teams;
@@ -115,7 +113,7 @@ public sealed class ThreadReplyCheck(
             return new ThreadCheckAdmissionReport(ThreadCheckAdmission.PassiveCounted, scope);
         }
 
-        string tag = ThreadTag(message.Thread.Key);
+        string tag = ThreadTags.Of(message.Thread.Key);
         ThreadCheckAdmission admission = queue.Enqueue(message.Thread.Key, ct => RunAsync(message, tag, ct)) switch
         {
             QueueAdmission.Started => ThreadCheckAdmission.Started,
@@ -125,13 +123,6 @@ public sealed class ThreadReplyCheck(
 
         Counters.Count($"mention.{admission}");
         return new ThreadCheckAdmissionReport(admission, scope, tag);
-    }
-
-    /// <summary>A short, stable, content-free name for a thread (first 6 hex characters of a SHA-256 of its key).</summary>
-    public static string ThreadTag(ThreadKey thread)
-    {
-        string key = string.Join('|', thread.AppId, thread.TenantId, thread.TeamId, thread.ChannelId, thread.RootMessageId);
-        return Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(key)))[..6];
     }
 
     private async Task RunAsync(IncomingMessage message, string tag, CancellationToken ct)

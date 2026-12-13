@@ -43,9 +43,9 @@ public sealed class ThreadAnalysisStep(PlanSyncOptions options, IThreadReader th
 
     /// <summary>
     /// What the model gets: field LABELS (never plan values) and the window's messages with pseudonymous authors.
-    /// Nobody's Entra ID or name leaves the process.
+    /// Nobody's Entra ID or name leaves the process. Also used by <c>model-check</c>, so it tests exactly this request.
     /// </summary>
-    private static ExtractionRequest BuildRequest(PlanDocumentSnapshot plan, ImmutableArray<ThreadMessage> window)
+    internal static ExtractionRequest BuildRequest(PlanDocumentSnapshot plan, ImmutableArray<ThreadMessage> window)
     {
         List<string> authors = [];
         string Pseudonym(string? objectId)

@@ -6,7 +6,7 @@ Application « coéquipier » pour Microsoft Teams, en **C# / .NET 10**. Dans un
 
 ## État d'avancement
 
-> 📖 **Pour comprendre le code et les tests pas à pas :** [`docs/Guide-de-lecture-P1.md`](./docs/Guide-de-lecture-P1.md) (fondations), [`docs/Guide-de-lecture-P2.md`](./docs/Guide-de-lecture-P2.md) (cœur métier hors ligne), [`docs/Guide-de-lecture-P3.md`](./docs/Guide-de-lecture-P3.md) (connexion Teams), [`docs/Guide-de-lecture-P4.md`](./docs/Guide-de-lecture-P4.md) (lecture RSC d'un fil) puis [`docs/Guide-de-lecture-P5.md`](./docs/Guide-de-lecture-P5.md) (réponses différées dans le bon fil).
+> 📖 **Pour comprendre le code et les tests pas à pas :** [`docs/Guide-de-lecture-P1.md`](./docs/Guide-de-lecture-P1.md) (fondations), [`docs/Guide-de-lecture-P2.md`](./docs/Guide-de-lecture-P2.md) (cœur métier hors ligne), [`docs/Guide-de-lecture-P3.md`](./docs/Guide-de-lecture-P3.md) (connexion Teams), [`docs/Guide-de-lecture-P4.md`](./docs/Guide-de-lecture-P4.md) (lecture RSC d'un fil), [`docs/Guide-de-lecture-P5.md`](./docs/Guide-de-lecture-P5.md) (réponses différées dans le bon fil) puis [`docs/Guide-de-lecture-P6.md`](./docs/Guide-de-lecture-P6.md) (proposition sur mention, lecture du seul fichier du plan).
 
 | Phase | Contenu | État |
 |---|---|---|
@@ -15,10 +15,11 @@ Application « coéquipier » pour Microsoft Teams, en **C# / .NET 10**. Dans un
 | P2 | Cœur métier hors Teams : lecture/écriture Word, fenêtre de fil, extraction, comparaison, approbation, 27 cas hors ligne | ✅ terminé (ADR 0006) |
 | P3 | Connexion Teams en Socket Mode, sonde de connectivité, échec d'authentification journalisé sans contenu | ✅ terminé : réponse visible dans un fil Teams, y compris après redémarrage ; échec d'authentification propre (ADR 0007) |
 | P4 | RSC : liste autorisée avant Graph, réception passive comptée, lecture racine + réponses, refus hors consentement | ✅ terminé avec deux réserves : réception passive, lecture de la racine et des réponses, et refus hors liste prouvés sur le tenant. Les refus côté Graph (équipe sans consentement, autre identité) ne sont pas prouvés (ADR 0008). |
-| **P5** | **Fils : réponse différée en L2 sous la bonne racine, adresse vérifiée, un traitement à la fois par fil, aucun mélange** | ✅ **terminé avec une réserve** : sur le tenant, une mention en racine ou en réponse reçoit sa réponse en arrière-plan, sous la bonne racine, et Graph le vérifie ; deux fils ne se mélangent pas. La sérialisation de mentions rapprochées n'est prouvée que hors ligne, et la livraison après une reconnexion du Socket Mode est à vérifier en P6 (ADR 0009). Test UX Ignite reporté à P6. |
-| P6 → P10 | Proposition sur mention, progression, approbation, mode passif, exploitation | à faire, une phase à la fois sur accord |
+| P5 | Fils : réponse différée en L2 sous la bonne racine, adresse vérifiée, un traitement à la fois par fil, aucun mélange | ✅ terminé avec une réserve : sur le tenant, une mention en racine ou en réponse reçoit sa réponse en arrière-plan, sous la bonne racine, et Graph le vérifie ; deux fils ne se mélangent pas. La sérialisation de mentions rapprochées n'est prouvée que hors ligne, et la livraison après une reconnexion du Socket Mode est à vérifier en P6 (ADR 0009). Test UX Ignite reporté à P6. |
+| **P6** | **Proposition en texte sur mention ; droit `read` sur le seul fichier du plan** | 🟡 **code et tests terminés (378 tests)** ; preuve sur le tenant (droit sur le fichier, `plan-check`, `model-check`, pilote dans un vrai fil) en attente de votre accord (ADR 0010). |
+| P7 → P10 | Progression, approbation, mode passif, exploitation | à faire, une phase à la fois sur accord |
 
-Aucun appel cloud n'est fait par défaut : l'application démarre en `Transport=Disabled`, ne se connecte à rien, n'écrit rien. **Le cœur métier existe et est testé, mais l'hôte ne le branche pas encore sur Teams** (P6). Trois profils se connectent à Teams, chacun pour une seule vérification :
+Aucun appel cloud n'est fait par défaut : l'application démarre en `Transport=Disabled`, ne se connecte à rien, n'écrit rien. Depuis P6, **le pilote branche le cœur métier sur Teams** (profils `PlanSync-Socket` et `PlanSync-LiveModel`) : mention seulement, proposition en texte seulement, aucune écriture. Il refuse de démarrer tant que la liaison (canal **et** fichier du plan) et la confirmation d'audience manquent. Trois profils de diagnostic se connectent aussi à Teams, chacun pour une seule vérification :
 - `PlanSync-Probe` répond à une @mention par un texte fixe ;
 - `PlanSync-RscCheck` relit le fil mentionné par Graph et ne répond que par des comptes ;
 - `PlanSync-ThreadCheck` répond 5 s plus tard, en arrière-plan, sous la racine du fil mentionné, puis vérifie sa place par Graph.
@@ -33,14 +34,14 @@ Aucun appel cloud n'est fait par défaut : l'application démarre en `Transport=
 |---|---|---|
 | `src/PlanSync.TeamsSdkHost/Contracts/` | `PlanSync.Contracts` | Vocabulaire partagé (records, énumérations, interfaces). N'utilise aucun module ni SDK. |
 | `src/PlanSync.TeamsSdkHost/Teams/` | `PlanSync.Modules.Teams` | Lecture d'une `Activity` en contexte de confiance (`InboundMessageReader`), vérification de l'adresse du fil, réponses différées en L2 (`SdkThreadReplyTransport`), cartes, clics (SDK Teams). |
-| `src/PlanSync.TeamsSdkHost/Graph/` | `PlanSync.Modules.Graph` | Lecture d'**un** fil par Microsoft Graph (racine + réponses) avec l'identité du bot. `HttpClient` seulement, aucun SDK. |
+| `src/PlanSync.TeamsSdkHost/Graph/` | `PlanSync.Modules.Graph` | Lecture d'**un** fil (racine + réponses) et téléchargement du **seul** fichier du plan par Microsoft Graph, avec l'identité du bot. `HttpClient` seulement, aucun SDK. |
 | `src/PlanSync.TeamsSdkHost/Context/` | `PlanSync.Modules.Context` | Fenêtre autorisée d'**un** fil, liste autorisée tenant / équipe / canal. |
 | `src/PlanSync.TeamsSdkHost/Decisions/` | `PlanSync.Modules.Decisions` | Extraction de candidats (MAF + Foundry, ou extracteur à règles hors ligne) et comparaison typée en C#. |
 | `src/PlanSync.TeamsSdkHost/PlanDocument/` | `PlanSync.Modules.PlanDocument` | Lecture/écriture du tableau Word (Open XML). |
 | `src/PlanSync.TeamsSdkHost/Approval/` | `PlanSync.Modules.Approval` | Propositions, approbateurs, expiration, unicité de l'écriture. |
 | `src/PlanSync.TeamsSdkHost/Progress/` | `PlanSync.Modules.Progress` | Indicateur de progression natif Teams et son repli en carte. |
-| `src/PlanSync.TeamsSdkHost/Flow/` | `PlanSync.TeamsSdkHost.Flow` | **Chef d'orchestre** (hôte) : enchaîne les modules dans l'ordre sûr. `ThreadDecisionFlow` (message → proposition), `ApprovalFlow` (clic → écriture) et `ThreadWorkQueue` (un traitement à la fois par fil, en arrière-plan). Seul endroit qui connaît tous les modules. |
-| `src/PlanSync.TeamsSdkHost/` (fichiers à la racine) | `PlanSync.TeamsSdkHost` | Hôte : choisit le mode de livraison (Socket ou HTTPS) et assemble les modules. |
+| `src/PlanSync.TeamsSdkHost/Flow/` | `PlanSync.TeamsSdkHost.Flow` | **Chef d'orchestre** (hôte) : enchaîne les modules dans l'ordre sûr. `ThreadDecisionFlow` (message → proposition), `ThreadDecisionRunner` (le pilote : tri dans le tour, flux en arrière-plan), `ApprovalFlow` (clic → écriture) et `ThreadWorkQueue` (un traitement à la fois par fil, en arrière-plan). Seul endroit qui connaît tous les modules. |
+| `src/PlanSync.TeamsSdkHost/` (fichiers à la racine) | `PlanSync.TeamsSdkHost` | Hôte : choisit le mode de livraison (Socket ou HTTPS), assemble les modules (`PilotSetup`, `GraphPlanDocumentStore`) et porte les commandes d'opérateur (`graph-check`, `plan-check`, `model-check`). |
 | `tests/PlanSync.Tests/` | `PlanSync.Tests` | Tests xUnit ; `Support/` contient le Word synthétique, les faux (fil, Word, transport, modèle, horloge) et le banc d'essai. |
 | `benchmark/` | | Jeu de recette de référence (cas, contrat d'extraction, fixture Word, grille). **Immuable.** |
 | `appPackage/` | | Manifeste Teams de **référence** et règles de conformité. |
@@ -58,7 +59,7 @@ Règles de dépendance (vérifiées par `ArchitectureTests`) : un module n'utili
 ## Commandes
 
 ```powershell
-# Compiler et lancer tous les tests (hors ligne, aucun cloud) : 344 tests
+# Compiler et lancer tous les tests (hors ligne, aucun cloud) : 378 tests
 dotnet test PlanSync.slnx
 
 # Seulement les 27 cas de recette hors ligne
@@ -83,15 +84,26 @@ dotnet run --project src/PlanSync.TeamsSdkHost --launch-profile PlanSync-Offline
 Les fichiers de `benchmark/` sont versionnés et immuables : en cas de perte, `git restore benchmark/`.
 
 Les profils suivants se connectent à Teams ou s'y préparent :
-- `PlanSync-Socket` : pilote local ;
+- `PlanSync-Socket` : **le pilote** (P6), avec l'extracteur **à règles** (aucun coût de modèle ; le journal le signale) ;
+- `PlanSync-LiveModel` : le même pilote avec le **modèle réel** Foundry (votre connexion Azure CLI, aucune clé) ; c'est aussi le profil de `model-check` ;
 - `PlanSync-Probe` : Socket Mode + sonde de connectivité (P3) ;
 - `PlanSync-RscCheck` : Socket Mode + vérification de lecture RSC (P4) ;
 - `PlanSync-ThreadCheck` : Socket Mode + vérification des réponses différées dans le bon fil (P5) ;
 - `PlanSync-Https` : préparé, loopback seulement.
 
-La commande d'opérateur `graph-check` lit un fil désigné par Graph (P4, voir le guide de lecture).
+Commandes d'opérateur (une action, des codes et des comptes, puis fin ; aucune n'écoute Teams) :
+- `graph-check` lit un fil désigné par Graph (P4) ;
+- `plan-check` lit le fichier du plan lié ; `plan-check --item <id>` demande un autre fichier du même dossier pour prouver le refus (P6) ;
+- `model-check` appelle le modèle réel sur deux fils **synthétiques** de la recette (P6, profil `PlanSync-LiveModel`).
 
 Ne les lancez que sur accord, avec les identifiants dans `dotnet user-secrets` (voir « Secrets »). `PlanSync-Offline` ne se connecte à rien.
+
+## Ce que couvrent les tests de P6
+
+| Fichier de test | Ce qu'il garantit |
+|---|---|
+| `PilotTests` | **Fichier** : 4 requêtes, le jeton Graph **jamais** envoyé à l'URL de téléchargement, contenu servi directement accepté ; 401/403/404/500 → un code et aucun téléchargement ; dossier, PDF, fichier trop gros refusés **avant** le téléchargement ; contenu plus gros qu'annoncé coupé ; fichier enregistré pendant la lecture rejeté ; redirection `http` non suivie ; sans jeton, aucune requête ; attente unique sur 429. **Plan** : valeurs exactes et version du fichier lié ; aucune écriture en P6. **Pilote** (vraie chaîne, faux Graph) : une mention publie les valeurs **actuelles** du fichier sous la racine, en ne demandant que le fichier lié ; sans mention ou dans un autre canal, 0 lecture et 0 requête ; plan refusé → abstention ; aucune différence → rien ; publication en échec signalée. **Démarrage** : configuration prête acceptée, 9 raisons de refus nommées. **`model-check`** : l'extracteur à règles passe les deux cas ; un modèle muet ou injoignable échoue. |
+| `HostSafetyTests`, `TeamsDeliveryTests` | (ajouts) Aucun fichier lié ni confirmation d'audience par défaut ; seul `PlanSync-LiveModel` active le modèle réel. |
 
 ## Ce que couvrent les tests de P5
 
@@ -141,7 +153,7 @@ Ne les lancez que sur accord, avec les identifiants dans `dotnet user-secrets` (
 
 ## Secrets
 
-Aucun secret n'est stocké dans le workspace, dans les profils de lancement ni dans les journaux. Les identifiants du bot sont dans `dotnet user-secrets` (profil utilisateur, hors dépôt) : voir [`docs/adr/0004`](./docs/adr/0004-identities-and-credentials.md). Les clés attendues par l'hôte : `AzureAd:TenantId`, `AzureAd:ClientId`, `AzureAd:ClientCredentials:0:ClientSecret` (et `AzureAd:Instance`, `AzureAd:ClientCredentials:0:SourceType` = `ClientSecret`). Pour la vérification RSC (P4), la liste autorisée : `PlanSync:Binding:TenantId`, `PlanSync:Binding:TeamId` et `PlanSync:Binding:ChannelId` (identifiants, pas des secrets, mais propres au tenant : ils restent hors du dépôt). Pour les lister sans afficher les valeurs :
+Aucun secret n'est stocké dans le workspace, dans les profils de lancement ni dans les journaux. Les identifiants du bot sont dans `dotnet user-secrets` (profil utilisateur, hors dépôt) : voir [`docs/adr/0004`](./docs/adr/0004-identities-and-credentials.md). Les clés attendues par l'hôte : `AzureAd:TenantId`, `AzureAd:ClientId`, `AzureAd:ClientCredentials:0:ClientSecret` (et `AzureAd:Instance`, `AzureAd:ClientCredentials:0:SourceType` = `ClientSecret`). Pour la vérification RSC (P4), la liste autorisée : `PlanSync:Binding:TenantId`, `PlanSync:Binding:TeamId` et `PlanSync:Binding:ChannelId` (identifiants, pas des secrets, mais propres au tenant : ils restent hors du dépôt). Pour le pilote (P6), en plus : `PlanSync:Binding:DriveId`, `PlanSync:Binding:ItemId`, `PlanSync:Binding:PlanVisibleToChannelMembers` (votre confirmation d'audience, ADR 0010) et, pour le modèle réel, `PlanSync:Model:ProjectEndpoint` et `PlanSync:Model:Deployment`. Pour les lister sans afficher les valeurs :
 
 ```powershell
 dotnet user-secrets list --project src/PlanSync.TeamsSdkHost | ForEach-Object { ($_ -split ' = ', 2)[0] }

@@ -67,13 +67,15 @@ internal static class SocketHost
             logger.LogInformation("[probe] Connectivity probe is ON: it answers an @mention with a fixed text and reads nothing.");
         }
 
-        // The Graph client and the per-thread work queue live as long as the host. Disposing the queue at the end
-        // cancels the background work still running and drops what is still waiting.
+        // The Graph clients and the per-thread work queue live as long as the host. Disposing the queue at the end
+        // cancels the background work still running and drops what is still waiting. File downloads get their own
+        // client: it never follows a redirect by itself, so the Graph token cannot leave Graph (see GraphFileReader).
         using HttpClient graphHttp = GraphThreadReader.CreateHttpClient();
+        using HttpClient fileHttp = GraphFileReader.CreateHttpClient();
         await using ThreadWorkQueue threadQueue = new(
             options.MaxQueuedRunsPerThread,
             (thread, e) => logger.LogError(
-                "[queue] Background work failed in thread {Tag} ({ErrorType}).", ThreadReplyCheck.ThreadTag(thread), e.GetType().Name));
+                "[queue] Background work failed in thread {Tag} ({ErrorType}).", ThreadTags.Of(thread), e.GetType().Name));
 
         if (options.ThreadReadCheckEnabled || options.ThreadReplyCheckEnabled)
         {
@@ -113,6 +115,39 @@ internal static class SocketHost
                     + "from background work, and its place under the root is checked through Graph.",
                     options.ThreadReplyCheckDelay.TotalSeconds);
             }
+        }
+        else if (EnabledChecks(options) == 0)
+        {
+            // No diagnostic check: this is the pilot (P6). It refuses to start rather than run half-configured.
+            IReadOnlyList<string> problems = PilotSetup.Problems(options, tenantId);
+            if (problems.Count > 0)
+            {
+                foreach (string problem in problems)
+                {
+                    logger.LogError("[pilot] {Problem}", problem);
+                }
+
+                logger.LogError("[pilot] Nothing was started.");
+                return ExitCodes.InvalidConfiguration;
+            }
+
+            PlanBinding binding = options.Binding.ToPlanBinding()!;
+            BotGraphTokenSource graphTokens = BotGraphTokenSource.FromServices(host.Services, tenantId);
+
+            ThreadDecisionRunner runner = PilotSetup.CreateRunner(
+                options,
+                binding,
+                threadQueue,
+                new GraphThreadReader(graphHttp, graphTokens, options.Window),
+                new GraphPlanDocumentStore(new GraphFileReader(fileHttp, graphTokens)),
+                PilotSetup.CreateExtractor(options, logger),
+                SdkThreadReplyTransport.ForSdk(teamsApp, appId),
+                TimeProvider.System,
+                run => ThreadDecisionHandler.LogRun(logger, run));
+            ThreadDecisionHandler.Register(teamsApp, appId, runner, logger, TimeProvider.System);
+            logger.LogInformation(
+                "[pilot] PlanSync pilot is ON: mention-only, proposal-only (text, no write). A mention in the bound channel reads "
+                + "that thread and the bound plan file, then proposes the differences in the same thread or stays silent.");
         }
 
         SocketLifecycleLogging.Attach(teamsApp, logger);

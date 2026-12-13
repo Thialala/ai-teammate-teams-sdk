@@ -107,7 +107,7 @@ public sealed class ModelOptions
 /// <summary>
 /// The pilot binding as configured (<c>PlanSync:Binding:*</c>). Verified IDs only, never display names or links.
 /// They are not secrets, but they identify a real tenant, so they are kept in user-secrets rather than in this repository.
-/// The plan file and the approvers are added in P6 and P8.
+/// The approvers are added in P8.
 /// </summary>
 public sealed class PlanBindingOptions
 {
@@ -119,9 +119,28 @@ public sealed class PlanBindingOptions
     /// <summary>Teams channel ID ("19:...@thread.tacv2").</summary>
     public string? ChannelId { get; set; }
 
+    /// <summary>Graph drive ID of the library that holds the plan ("b!...").</summary>
+    public string? DriveId { get; set; }
+
+    /// <summary>Graph item ID of the ONE plan file in that drive. The app only ever reads this item.</summary>
+    public string? ItemId { get; set; }
+
+    /// <summary>
+    /// The operator's confirmation that every member of the pilot channel can already open the plan file (it lives in the
+    /// channel's own Files folder, with the team's permissions). PlanSync shows current plan values in the thread; without
+    /// this confirmation it refuses to start (guide §4, check 3). The app cannot verify it alone: see docs/adr/0010.
+    /// </summary>
+    public bool PlanVisibleToChannelMembers { get; set; }
+
     /// <summary>The allow-list, or null when any of its three IDs is missing: then nothing at all is processed.</summary>
     public ChannelScope? ToChannelScope()
         => string.IsNullOrWhiteSpace(TenantId) || string.IsNullOrWhiteSpace(TeamId) || string.IsNullOrWhiteSpace(ChannelId)
             ? null
             : new ChannelScope(TenantId.Trim(), TeamId.Trim(), ChannelId.Trim());
+
+    /// <summary>The full binding (channel AND plan file), or null when any ID is missing. No approver before P8.</summary>
+    public PlanBinding? ToPlanBinding()
+        => ToChannelScope() is not { } scope || string.IsNullOrWhiteSpace(DriveId) || string.IsNullOrWhiteSpace(ItemId)
+            ? null
+            : new PlanBinding(scope.TenantId, scope.TeamId, scope.ChannelId, DriveId.Trim(), ItemId.Trim(), []);
 }

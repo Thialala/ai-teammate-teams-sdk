@@ -209,10 +209,10 @@ public sealed class GraphThreadReader : IThreadReader
     private bool IsGraph(Uri uri)
         => uri.Scheme == Uri.UriSchemeHttps && string.Equals(uri.Host, http.BaseAddress!.Host, StringComparison.OrdinalIgnoreCase);
 
-    private static bool IsThrottling(HttpStatusCode status)
+    internal static bool IsThrottling(HttpStatusCode status)
         => status is HttpStatusCode.TooManyRequests or HttpStatusCode.ServiceUnavailable;
 
-    private static TimeSpan? RetryAfter(HttpResponseMessage response)
+    internal static TimeSpan? RetryAfter(HttpResponseMessage response)
     {
         RetryConditionHeaderValue? header = response.Headers.RetryAfter;
         TimeSpan? wait = header?.Delta ?? (header?.Date is { } date ? date - DateTimeOffset.UtcNow : null);

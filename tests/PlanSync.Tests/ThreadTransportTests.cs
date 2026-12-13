@@ -370,11 +370,11 @@ public class ThreadTransportTests
     [Fact]
     public void The_thread_tag_is_short_stable_and_different_for_two_roots()
     {
-        string a = ThreadReplyCheck.ThreadTag(Key("root-A"));
+        string a = ThreadTags.Of(Key("root-A"));
 
         Assert.Matches("^[0-9a-f]{6}$", a);
-        Assert.Equal(a, ThreadReplyCheck.ThreadTag(Key("root-A")));
-        Assert.NotEqual(a, ThreadReplyCheck.ThreadTag(Key("root-B")));
+        Assert.Equal(a, ThreadTags.Of(Key("root-A")));
+        Assert.NotEqual(a, ThreadTags.Of(Key("root-B")));
     }
 
     // ---- Helpers ------------------------------------------------------------------------------------
