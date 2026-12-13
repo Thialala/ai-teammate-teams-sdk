@@ -19,7 +19,7 @@ public class ArchitectureTests
     private const string AzureSdk = "Azure SDK";
     private const string OpenXml = "Open XML";
 
-    private static readonly string[] Modules = ["Teams", "Context", "Decisions", "PlanDocument", "Approval", "Progress"];
+    private static readonly string[] Modules = ["Teams", "Context", "Decisions", "PlanDocument", "Approval", "Progress", "Graph"];
 
     // Which external SDK each folder may use. Everything else is forbidden there.
     private static readonly Dictionary<string, string[]> AllowedSdks = new()
@@ -31,6 +31,7 @@ public class ArchitectureTests
         ["Decisions"] = [AgentFramework, AzureSdk],
         ["PlanDocument"] = [OpenXml],
         ["Approval"] = [],
+        ["Graph"] = [],
         [HostFolder] = [TeamsSdk, AgentFramework, AzureSdk],
     };
 

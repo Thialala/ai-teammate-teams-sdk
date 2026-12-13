@@ -9,7 +9,18 @@ Rôle de ce dossier :
    - un seul droit RSC : `ChannelMessage.Read.Group` de type `Application` ;
    - aucun droit `.All`, d'envoi ou de gestion des membres ;
    - `webApplicationInfo.id` identique à `bots[0].botId` (liaison d'identité).
-2. **Contrôle d'écart (P4).** Après création de l'application, on téléchargera le manifeste réel et on le comparera à cette référence avant toute installation.
-3. **Icônes (P4).** `color.png` (192×192) et `outline.png` (32×32) seront ajoutées en P4, avec le package.
+2. **Contrôle d'écart (P4).** Le manifeste réel se télécharge **hors du dépôt**, puis les mêmes tests le vérifient :
 
-Les valeurs `{{APP_ID}}` et `{{BOT_ID}}` sont des **marqueurs** : elles seront remplacées par les identifiants générés lors de la création de l'inscription (P3, avec votre approbation). Aucun identifiant réel n'est stocké ici.
+   ```powershell
+   teams app manifest download <appId> "$env:TEMP\plansync-manifest.json"
+   $env:PLANSYNC_ACTUAL_MANIFEST = "$env:TEMP\plansync-manifest.json"
+   dotnet test PlanSync.slnx --filter "FullyQualifiedName~AppPackageTests"
+   ```
+
+   Commandes de mise à niveau (CLI 3.1.0, chacune soumise à votre accord). `teams app update` n'a pas de `--dry-run`.
+   - `teams app update <appId> --scopes team --version 1.0.1 --web-app-info-id <botId> --web-app-info-resource https://RscBasedStoreApp`
+   - `teams app rsc set <appId> --permissions ChannelMessage.Read.Group`
+   - vérification : `teams app rsc list <appId>`, puis `teams app package download <appId> -o <dossier hors dépôt>`
+3. **Icônes (P4).** On vérifie celles du package téléchargé : `color.png` en 192×192 et `outline.png` en 32×32.
+
+Les valeurs `{{APP_ID}}` et `{{BOT_ID}}` sont des **marqueurs**. L'inscription réelle a été créée en P3 (ADR 0007), mais ses identifiants ne sont pas stockés ici.

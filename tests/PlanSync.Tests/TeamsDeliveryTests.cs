@@ -192,7 +192,7 @@ public class TeamsDeliveryTests
     // ---- Launch profiles ---------------------------------------------------------------------------
 
     [Fact]
-    public void Only_the_probe_profile_turns_the_probe_on_and_no_profile_enables_anything_else()
+    public void Only_the_diagnostic_profiles_turn_their_check_on_and_no_profile_enables_anything_else()
     {
         string json = File.ReadAllText(WorkspaceRoot.Combine("src", "PlanSync.TeamsSdkHost", "Properties", "launchSettings.json"));
         JsonElement profiles = JsonDocument.Parse(json).RootElement.GetProperty("profiles");
@@ -203,6 +203,7 @@ public class TeamsDeliveryTests
             string? Setting(string name) => environment.TryGetProperty(name, out JsonElement v) ? v.GetString() : null;
 
             Assert.Equal(profile.Name == "PlanSync-Probe" ? "true" : null, Setting("PlanSync__ConnectivityProbeEnabled"));
+            Assert.Equal(profile.Name == "PlanSync-RscCheck" ? "true" : null, Setting("PlanSync__ThreadReadCheckEnabled"));
             Assert.Null(Setting("PlanSync__WritesEnabled"));
             Assert.Null(Setting("PlanSync__PassiveProcessingEnabled"));
             Assert.Null(Setting("PlanSync__LiveModelEnabled"));

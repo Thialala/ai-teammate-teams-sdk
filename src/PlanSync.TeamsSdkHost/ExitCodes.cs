@@ -1,0 +1,16 @@
+namespace PlanSync.TeamsSdkHost;
+
+/// <summary>Distinct exit codes, so a script (or you) can tell why the process stopped.</summary>
+internal static class ExitCodes
+{
+    public const int Ok = 0;
+
+    /// <summary>The host could not start (for example Teams or Entra refused the credentials).</summary>
+    public const int StartupFailed = 2;
+
+    /// <summary>A required setting is missing or two settings contradict each other. Nothing was contacted.</summary>
+    public const int InvalidConfiguration = 3;
+
+    /// <summary>graph-check: the thread could not be read completely (denied, not found, throttled...).</summary>
+    public const int ThreadNotRead = 4;
+}

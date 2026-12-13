@@ -1,5 +1,10 @@
 using System.Reflection;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
 using Microsoft.Teams.Apps;
+using Microsoft.Teams.Core.Hosting;
+using PlanSync.TeamsSdkHost;
 
 namespace PlanSync.Tests;
 
@@ -110,6 +115,29 @@ public class SdkSurfaceTests
 
         Assert.Equal("ExperimentalTeamsSocketMode", ExperimentalDiagnosticId(options));
         Assert.NotNull(options.GetProperty("Geos"));
+    }
+
+    [Fact]
+    public void The_sdk_registers_the_token_provider_we_use_for_graph_app_tokens()
+    {
+        // P4 reads Graph with the bot's own identity through this provider. Building the host contacts nothing.
+        HostApplicationBuilder builder = Host.CreateEmptyApplicationBuilder(new HostApplicationBuilderSettings());
+        builder.Configuration.AddInMemoryCollection(new Dictionary<string, string?>
+        {
+            ["AzureAd:Instance"] = "https://login.microsoftonline.com/",
+            ["AzureAd:TenantId"] = "00000000-0000-0000-0000-000000000001",
+            ["AzureAd:ClientId"] = "00000000-0000-0000-0000-000000000002",
+            ["AzureAd:ClientCredentials:0:SourceType"] = "ClientSecret",
+            ["AzureAd:ClientCredentials:0:ClientSecret"] = "not-a-real-secret",
+        });
+        builder.Services.AddLogging();
+        builder.Services.AddTeamsBotApplication(_ => { });
+        using IHost host = builder.Build();
+
+        // The very resolution the host and graph-check use (a keyed service): it must not throw.
+        Assert.NotNull(BotGraphTokenSource.FromServices(host.Services, "00000000-0000-0000-0000-000000000001"));
+        Assert.Null(host.Services.GetService<BotTokenProvider>());
+        AssertMethod(typeof(BotTokenProvider), "GetAppTokenAsync", "String", "String", "CancellationToken");
     }
 
     private static Type FindType(string simpleName)

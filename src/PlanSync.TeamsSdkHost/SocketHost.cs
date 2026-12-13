@@ -4,7 +4,9 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Teams.Apps;
 using Microsoft.Teams.Apps.SocketMode;
 using PlanSync.Contracts;
+using PlanSync.Modules.Graph;
 using PlanSync.Modules.Teams;
+using PlanSync.TeamsSdkHost.Flow;
 
 // The SDK flags Socket Mode as experimental (public preview). Acknowledged here, and only in the files that use it.
 #pragma warning disable ExperimentalTeamsSocketMode
@@ -41,12 +43,43 @@ internal static class SocketHost
 
         TeamsBotApplication teamsApp = host.UseTeamsBotApplication();
         ILogger logger = host.Services.GetRequiredService<ILoggerFactory>().CreateLogger("PlanSync.Socket");
+        string tenantId = builder.Configuration["AzureAd:TenantId"]!;
+
+        if (options.ConnectivityProbeEnabled && options.ThreadReadCheckEnabled)
+        {
+            logger.LogError("[socket] The connectivity probe and the thread-read check cannot run together: enable one of them.");
+            return ExitCodes.InvalidConfiguration;
+        }
 
         if (options.ConnectivityProbeEnabled)
         {
             // The probe answers only the tenant the bot's own credentials belong to.
-            ConnectivityProbe.Register(teamsApp, builder.Configuration["AzureAd:TenantId"]!, logger, TimeProvider.System);
+            ConnectivityProbe.Register(teamsApp, tenantId, logger, TimeProvider.System);
             logger.LogInformation("[probe] Connectivity probe is ON: it answers an @mention with a fixed text and reads nothing.");
+        }
+
+        // The Graph client lives as long as the host; it is only used by the thread-read check for now.
+        using HttpClient graphHttp = GraphThreadReader.CreateHttpClient();
+
+        if (options.ThreadReadCheckEnabled)
+        {
+            ChannelScope? allowList = options.Binding.ToChannelScope();
+            if (allowList is null || !string.Equals(allowList.TenantId, tenantId, StringComparison.OrdinalIgnoreCase))
+            {
+                // Without an allow-list nothing may be read; a binding to another tenant than the bot's is a mistake.
+                logger.LogError(
+                    "[rsc-check] PlanSync:Binding:TenantId, TeamId and ChannelId must be set (user-secrets), "
+                    + "and the tenant must be the bot's tenant (AzureAd:TenantId). Nothing was started.");
+                return ExitCodes.InvalidConfiguration;
+            }
+
+            GraphThreadReader reader = new(graphHttp, BotGraphTokenSource.FromServices(host.Services, tenantId), options.Window);
+            ThreadReadCheck check = new(allowList, options.Window, reader, TimeProvider.System);
+
+            ThreadReadCheckHandler.Register(teamsApp, builder.Configuration["AzureAd:ClientId"]!, check, logger, TimeProvider.System);
+            logger.LogInformation(
+                "[rsc-check] Thread-read check is ON: a mention in the bound channel reads that thread through Graph and "
+                + "answers with counts; any other message is only counted.");
         }
 
         SocketLifecycleLogging.Attach(teamsApp, logger);
@@ -65,14 +98,8 @@ internal static class SocketHost
 
         SocketLifecycleLogging.LogSnapshot(teamsApp, logger);
         await host.WaitForShutdownAsync();
-        return 0;
+        return ExitCodes.Ok;
     }
 
     private static string FirstLine(string message) => message.ReplaceLineEndings("\n").Split('\n')[0];
-}
-
-/// <summary>Distinct exit codes, so a script (or you) can tell a startup failure from a normal stop.</summary>
-internal static class ExitCodes
-{
-    public const int StartupFailed = 2;
 }

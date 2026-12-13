@@ -6,17 +6,25 @@ using PlanSync.TeamsSdkHost;
 // PlanSync entry point.
 //
 // The delivery mode decides which kind of host must be built (generic host for Socket Mode, ASP.NET Core for HTTPS),
-// so the PlanSync section is read first, with a small bootstrap configuration. Environment variables and the
-// command line can override appsettings.json, for example: PlanSync__Transport=Socket.
+// so the PlanSync section is read first, with a small bootstrap configuration. Same order as the hosts use:
+// appsettings.json < user-secrets (local only, outside the repository) < environment variables < command line.
+// For example: PlanSync__Transport=Socket. The pilot binding (PlanSync:Binding:*) lives in user-secrets.
 IConfiguration bootstrap = new ConfigurationBuilder()
     .SetBasePath(AppContext.BaseDirectory)
     .AddJsonFile("appsettings.json", optional: true)
+    .AddUserSecrets(typeof(SocketHost).Assembly, optional: true)
     .AddEnvironmentVariables()
     .AddCommandLine(args)
     .Build();
 
 PlanSyncOptions options = bootstrap.GetSection(PlanSyncOptions.SectionName).Get<PlanSyncOptions>()
     ?? new PlanSyncOptions();
+
+// Operator command (P4): read one thread through Graph once and print codes and counts. See GraphReadCheckCommand.
+if (args is [GraphReadCheckCommand.Name, ..])
+{
+    return await GraphReadCheckCommand.RunAsync(args[1..], options);
+}
 
 switch (options.Transport)
 {

@@ -62,6 +62,10 @@ public class HostSafetyTests
         Assert.False(options.LiveModelEnabled);
         Assert.False(options.UxSmokeTestEnabled);
         Assert.False(options.ConnectivityProbeEnabled);
+        Assert.False(options.ThreadReadCheckEnabled);
+
+        // No allow-list is shipped: without the tenant, team and channel IDs (user-secrets), nothing can be read.
+        Assert.Null(options.Binding.ToChannelScope());
 
         // No model is configured by default, and the windows are bounded.
         Assert.Null(options.Model.ProjectEndpoint);

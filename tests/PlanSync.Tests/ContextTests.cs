@@ -33,6 +33,26 @@ public class ContextTests
         Assert.Equal(ScopeVerdict.WrongTenant, ScopePolicy.Evaluate(Binding, otherTenant));
     }
 
+    [Fact]
+    public void Tenant_and_team_guids_match_whatever_their_case_but_the_channel_id_must_be_exact()
+    {
+        ChannelScope configured = new("AAAAAAAA-0000-0000-0000-000000000001", "BBBBBBBB-0000-0000-0000-000000000002", "19:Pilot@thread.tacv2");
+        IncomingMessage fromTeams = Incoming() with
+        {
+            Thread = Address() with
+            {
+                TenantId = "aaaaaaaa-0000-0000-0000-000000000001",
+                TeamId = "bbbbbbbb-0000-0000-0000-000000000002",
+                ChannelId = "19:Pilot@thread.tacv2",
+            },
+        };
+
+        Assert.Equal(ScopeVerdict.InScope, ScopePolicy.Evaluate(configured, fromTeams));
+        Assert.Equal(
+            ScopeVerdict.WrongChannel,
+            ScopePolicy.Evaluate(configured, fromTeams with { Thread = fromTeams.Thread with { ChannelId = "19:pilot@thread.tacv2" } }));
+    }
+
     [Theory]
     [InlineData(SenderKind.Bot)]
     [InlineData(SenderKind.Guest)]

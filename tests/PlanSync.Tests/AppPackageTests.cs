@@ -4,28 +4,45 @@ using PlanSync.Tests.Support;
 namespace PlanSync.Tests;
 
 /// <summary>
-/// The rules of the pilot manifest (prompt P3-P5, item 3). They run against the reference manifest now,
-/// and against the downloaded manifest of the real registration in P4.
+/// The rules of the pilot manifest (prompt P3-P5, item 3). They always run against the reference manifest. In P4 they also
+/// run against the manifest downloaded from the real registration, when its path is given (it stays outside the repository):
+/// <code>
+///   $env:PLANSYNC_ACTUAL_MANIFEST = "$env:TEMP\plansync-manifest.json"; dotnet test --filter AppPackageTests
+/// </code>
 /// </summary>
 public class AppPackageTests
 {
-    private static JsonDocument LoadManifest()
-        => JsonDocument.Parse(File.ReadAllText(WorkspaceRoot.Combine("appPackage", "manifest.reference.json")));
+    public const string ActualManifestVariable = "PLANSYNC_ACTUAL_MANIFEST";
 
-    [Fact]
-    public void Bot_is_installable_in_teams_only()
+    public static TheoryData<string> Manifests()
     {
-        using JsonDocument manifest = LoadManifest();
+        TheoryData<string> manifests = [WorkspaceRoot.Combine("appPackage", "manifest.reference.json")];
+        if (Environment.GetEnvironmentVariable(ActualManifestVariable) is { Length: > 0 } actual)
+        {
+            manifests.Add(actual);
+        }
+
+        return manifests;
+    }
+
+    private static JsonDocument Load(string path) => JsonDocument.Parse(File.ReadAllText(path));
+
+    [Theory]
+    [MemberData(nameof(Manifests))]
+    public void Bot_is_installable_in_teams_only(string path)
+    {
+        using JsonDocument manifest = Load(path);
         JsonElement bot = Assert.Single(manifest.RootElement.GetProperty("bots").EnumerateArray());
 
         string[] scopes = [.. bot.GetProperty("scopes").EnumerateArray().Select(s => s.GetString()!)];
         Assert.Equal(["team"], scopes);
     }
 
-    [Fact]
-    public void Only_channel_message_read_group_is_requested_as_application_rsc()
+    [Theory]
+    [MemberData(nameof(Manifests))]
+    public void Only_channel_message_read_group_is_requested_as_application_rsc(string path)
     {
-        using JsonDocument manifest = LoadManifest();
+        using JsonDocument manifest = Load(path);
         JsonElement[] rsc = [.. manifest.RootElement.GetProperty("authorization").GetProperty("permissions")
             .GetProperty("resourceSpecific").EnumerateArray()];
 
@@ -34,10 +51,11 @@ public class AppPackageTests
         Assert.Equal("Application", permission.GetProperty("type").GetString());
     }
 
-    [Fact]
-    public void No_broad_send_or_membership_permission_appears_anywhere_in_the_manifest()
+    [Theory]
+    [MemberData(nameof(Manifests))]
+    public void No_broad_send_or_membership_permission_appears_anywhere_in_the_manifest(string path)
     {
-        string raw = File.ReadAllText(WorkspaceRoot.Combine("appPackage", "manifest.reference.json"));
+        string raw = File.ReadAllText(path);
 
         Assert.DoesNotContain(".All\"", raw);
         Assert.DoesNotContain(".Send.", raw);
@@ -45,10 +63,11 @@ public class AppPackageTests
         Assert.DoesNotContain("copilotAgents", raw);
     }
 
-    [Fact]
-    public void Entra_identity_is_bound_to_the_bot()
+    [Theory]
+    [MemberData(nameof(Manifests))]
+    public void Entra_identity_is_bound_to_the_bot(string path)
     {
-        using JsonDocument manifest = LoadManifest();
+        using JsonDocument manifest = Load(path);
         string? botId = manifest.RootElement.GetProperty("bots")[0].GetProperty("botId").GetString();
         string? webAppId = manifest.RootElement.GetProperty("webApplicationInfo").GetProperty("id").GetString();
 
@@ -56,10 +75,11 @@ public class AppPackageTests
         Assert.Equal(botId, webAppId);
     }
 
-    [Fact]
-    public void Pilot_has_a_distinct_display_name_and_a_semantic_version()
+    [Theory]
+    [MemberData(nameof(Manifests))]
+    public void Pilot_has_a_distinct_display_name_and_a_semantic_version(string path)
     {
-        using JsonDocument manifest = LoadManifest();
+        using JsonDocument manifest = Load(path);
 
         Assert.Equal("PlanSync Ignite", manifest.RootElement.GetProperty("name").GetProperty("short").GetString());
         Assert.True(Version.TryParse(manifest.RootElement.GetProperty("version").GetString(), out _));

@@ -48,6 +48,16 @@ public sealed class PlanSyncOptions
     /// </summary>
     public bool ConnectivityProbeEnabled { get; set; }
 
+    /// <summary>
+    /// P4 only: on a real @mention in the bound channel, read that ONE thread through Graph and answer with counts only.
+    /// A message without a mention is only counted (passive delivery), never read. Off by default; the launch profile
+    /// PlanSync-RscCheck turns it on explicitly. It cannot run together with the connectivity probe.
+    /// </summary>
+    public bool ThreadReadCheckEnabled { get; set; }
+
+    /// <summary>The pilot binding: which tenant, team and channel the agent may look at (and, from P6, which plan).</summary>
+    public PlanBindingOptions Binding { get; set; } = new();
+
     /// <summary>How much of a thread may be read and analysed. Beyond these budgets the agent abstains.</summary>
     public ThreadWindowOptions Window { get; set; } = new();
 
@@ -79,4 +89,26 @@ public sealed class ModelOptions
 
     /// <summary>Name of the existing model deployment.</summary>
     public string? Deployment { get; set; }
+}
+
+/// <summary>
+/// The pilot binding as configured (<c>PlanSync:Binding:*</c>). Verified IDs only, never display names or links.
+/// They are not secrets, but they identify a real tenant, so they are kept in user-secrets rather than in this repository.
+/// The plan file and the approvers are added in P6 and P8.
+/// </summary>
+public sealed class PlanBindingOptions
+{
+    public string? TenantId { get; set; }
+
+    /// <summary>Graph team ID: the Microsoft 365 group GUID (<c>channelData.team.aadGroupId</c>).</summary>
+    public string? TeamId { get; set; }
+
+    /// <summary>Teams channel ID ("19:...@thread.tacv2").</summary>
+    public string? ChannelId { get; set; }
+
+    /// <summary>The allow-list, or null when any of its three IDs is missing: then nothing at all is processed.</summary>
+    public ChannelScope? ToChannelScope()
+        => string.IsNullOrWhiteSpace(TenantId) || string.IsNullOrWhiteSpace(TeamId) || string.IsNullOrWhiteSpace(ChannelId)
+            ? null
+            : new ChannelScope(TenantId.Trim(), TeamId.Trim(), ChannelId.Trim());
 }

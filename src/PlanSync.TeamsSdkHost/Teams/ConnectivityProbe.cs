@@ -1,6 +1,5 @@
 using Microsoft.Extensions.Logging;
 using Microsoft.Teams.Apps;
-using Microsoft.Teams.Apps.Schema.Entities;
 
 namespace PlanSync.Modules.Teams;
 
@@ -15,18 +14,12 @@ public static class ConnectivityProbe
 
     /// <summary>Extracts the facts the policy needs from an authenticated Activity (and nothing else).</summary>
     public static ProbeInput Describe(MessageActivity activity)
-    {
-        string? botId = activity.Recipient?.Id;
-        bool mentionsThisApp = !string.IsNullOrEmpty(botId)
-                               && activity.GetMentions().Any(m => string.Equals(m.Mentioned?.Id, botId, StringComparison.Ordinal));
-
-        return new ProbeInput(
+        => new(
             ActivityId: activity.Id,
             TenantId: activity.ChannelData?.Tenant?.Id ?? activity.Conversation?.TenantId ?? activity.TenantId,
             IsChannelConversation: string.Equals(activity.Conversation?.ConversationType?.Value, "channel", StringComparison.OrdinalIgnoreCase),
             SenderIsUser: !string.IsNullOrEmpty(activity.From?.AadObjectId),
-            MentionsThisApp: mentionsThisApp);
-    }
+            MentionsThisApp: InboundMessageReader.MentionsRecipient(activity));
 
     public static void Register(TeamsBotApplication app, string expectedTenantId, ILogger logger, TimeProvider time)
     {

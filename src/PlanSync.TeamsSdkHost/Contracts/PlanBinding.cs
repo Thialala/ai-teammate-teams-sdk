@@ -13,7 +13,19 @@ public sealed record PlanBinding(
     string ChannelId,
     string DriveId,
     string ItemId,
-    ImmutableArray<string> ApproverObjectIds);
+    ImmutableArray<string> ApproverObjectIds)
+{
+    /// <summary>The allow-list part of the binding: the one channel the agent may look at.</summary>
+    public ChannelScope Scope => new(TenantId, TeamId, ChannelId);
+}
+
+/// <summary>
+/// The allow-list: ONE tenant, ONE team, ONE channel. RSC lets Teams deliver the messages of every standard channel
+/// of the team; everything outside this scope is dropped before any Graph read, model call or content logging.
+/// </summary>
+/// <param name="TeamId">Graph team ID: the Microsoft 365 group GUID (<c>channelData.team.aadGroupId</c>), not the "19:..." Teams ID.</param>
+/// <param name="ChannelId">Teams channel ID ("19:...@thread.tacv2"); Teams and Graph use the same value.</param>
+public sealed record ChannelScope(string TenantId, string TeamId, string ChannelId);
 
 /// <summary>One row of the Field | Value table of the plan, as read from the document.</summary>
 /// <param name="Key">Normalized, stable identifier of the field (for example "beta-launch").</param>

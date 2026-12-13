@@ -18,24 +18,27 @@ public enum ScopeVerdict
 /// </summary>
 public static class ScopePolicy
 {
-    public static ScopeVerdict Evaluate(PlanBinding binding, IncomingMessage message)
+    public static ScopeVerdict Evaluate(PlanBinding binding, IncomingMessage message) => Evaluate(binding.Scope, message);
+
+    public static ScopeVerdict Evaluate(ChannelScope scope, IncomingMessage message)
     {
         if (message.Conversation != ConversationKind.StandardChannel)
         {
             return ScopeVerdict.NotStandardChannel; // private, shared, group chat and 1:1 are out of the pilot
         }
 
-        if (message.Thread.TenantId != binding.TenantId)
+        // Tenant and team IDs are GUIDs, and Teams and configuration may not agree on their case. Channel IDs are exact.
+        if (!string.Equals(message.Thread.TenantId, scope.TenantId, StringComparison.OrdinalIgnoreCase))
         {
             return ScopeVerdict.WrongTenant;
         }
 
-        if (message.Thread.TeamId != binding.TeamId)
+        if (!string.Equals(message.Thread.TeamId, scope.TeamId, StringComparison.OrdinalIgnoreCase))
         {
             return ScopeVerdict.WrongTeam;
         }
 
-        if (message.Thread.ChannelId != binding.ChannelId)
+        if (!string.Equals(message.Thread.ChannelId, scope.ChannelId, StringComparison.Ordinal))
         {
             return ScopeVerdict.WrongChannel;
         }
