@@ -119,7 +119,9 @@ internal static class SocketHost
         else if (EnabledChecks(options) == 0)
         {
             // No diagnostic check: this is the pilot (P6). It refuses to start rather than run half-configured.
-            IReadOnlyList<string> problems = PilotSetup.Problems(options, tenantId);
+            // The model key (if that mode is chosen) is read here, passed on, and never logged.
+            string? modelApiKey = builder.Configuration[ModelOptions.ApiKeySetting];
+            IReadOnlyList<string> problems = PilotSetup.Problems(options, tenantId, !string.IsNullOrWhiteSpace(modelApiKey));
             if (problems.Count > 0)
             {
                 foreach (string problem in problems)
@@ -140,7 +142,7 @@ internal static class SocketHost
                 threadQueue,
                 new GraphThreadReader(graphHttp, graphTokens, options.Window),
                 new GraphPlanDocumentStore(new GraphFileReader(fileHttp, graphTokens)),
-                PilotSetup.CreateExtractor(options, logger),
+                PilotSetup.CreateExtractor(options, modelApiKey, logger),
                 SdkThreadReplyTransport.ForSdk(teamsApp, appId),
                 TimeProvider.System,
                 run => ThreadDecisionHandler.LogRun(logger, run));

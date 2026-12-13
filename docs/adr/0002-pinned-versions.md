@@ -13,6 +13,7 @@ Toutes les versions sont centralisées dans `Directory.Packages.props` (aucune v
 | Microsoft Agent Framework `Microsoft.Agents.AI` | 1.29.0 | stable | |
 | `Microsoft.Agents.AI.Foundry` | 1.29.0-preview.261207.1 | **préversion seulement** | inférence directe via `AIProjectClient.AsAIAgent` : aucune ressource d'agent créée côté serveur |
 | `Azure.AI.Projects` / `Azure.Identity` | 3.0.0 / 1.21.0 | stable | |
+| `OpenAI` / `Microsoft.Extensions.AI.OpenAI` | 2.15.0 / 11.0.1 | stable | déjà présents comme dépendances de Microsoft Agent Framework ; référencés directement (mêmes versions) depuis P6 pour le mode `ApiKey` (ADR 0010) |
 | `DocumentFormat.OpenXml` | 3.5.1 | stable | |
 | xUnit / runner / Test SDK | 2.9.3 / 4.0.2 / 18.13.0 | stable | |
 

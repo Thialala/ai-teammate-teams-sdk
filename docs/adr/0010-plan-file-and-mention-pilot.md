@@ -1,6 +1,6 @@
 # ADR 0010 — Accès au fichier du plan et proposition sur mention (P6)
 
-**Statut :** accepté. **Prouvé hors ligne** (378 tests). La preuve sur le tenant (droit `read` sur le seul fichier, proposition dans un vrai fil) attend votre accord : voir « Preuve réelle prévue ».
+**Statut :** accepté. **Prouvé hors ligne** (382 tests) **et sur le tenant le 13/12/2026** : droit `read` sur le seul fichier, refus du fichier voisin, proposition dans un vrai fil avec l'extracteur à règles puis avec le modèle réel. Voir « Preuve réelle ».
 
 ## Contexte
 Critère de P6 (guide, tableau des phases) : *accès `read` au seul fichier ; proposition en texte quand on mentionne l'agent. Gate : valeurs actuelles exactes ; refus sur un autre fichier ; rien sans mention.*
@@ -78,14 +78,26 @@ Jusqu'en P5, `ThreadDecisionFlow` n'était piloté que par des tests. P6 le bran
    - mode passif (`PassiveProcessingEnabled`, ou `RequireMention=false`) : c'est P9 ;
    - écritures activées (`WritesEnabled`) : c'est P8 ;
    - test UX activé (`UxSmokeTestEnabled`) ;
-   - modèle réel demandé sans point de terminaison `https` ou sans nom de déploiement.
+   - modèle réel demandé sans point de terminaison `https` ou sans nom de déploiement ;
+   - authentification par clé demandée (`PlanSync:Model:Authentication=ApiKey`) sans clé `Foundry:ApiKey`.
 
 7. **Extracteur : le modèle réel seulement sur demande explicite.**
-   - Profil `PlanSync-LiveModel` (`LiveModelEnabled=true`) : `MafDecisionExtractor` sur le déploiement Foundry, avec votre connexion Azure CLI (`AzureCliCredential`), **aucune clé**. Une mention analysée = un appel au modèle.
+   - Profil `PlanSync-LiveModel` (`LiveModelEnabled=true`) : `MafDecisionExtractor` sur le déploiement Foundry. Une mention analysée = un appel au modèle.
    - Profil `PlanSync-Socket` : l'extracteur **à règles**, annoncé dans le journal par un avertissement (« OFFLINE RULES, not a model »). Il permet de prouver la chaîne Teams → Graph → Word → proposition **sans coût de modèle**. Une proposition obtenue ainsi ne dit **rien** de la qualité d'extraction.
    - Seul le profil `PlanSync-LiveModel` active le modèle réel (`TeamsDeliveryTests`).
+   - **Deux façons de s'authentifier auprès du modèle** (`PlanSync:Model:Authentication`). Les deux mènent au **même** `MafDecisionExtractor`, donc au même contrat d'extraction (température 0, 600 jetons au plus) et à la même vérification en C# :
 
-8. **Deux commandes d'opérateur**, sur le modèle de `graph-check` (codes et comptes, jamais de contenu) :
+     | Mode | Client | Point de terminaison | Secret |
+     |---|---|---|---|
+     | `AzureCli` (défaut) | `AIProjectClient` + `AzureCliCredential` (tenant de la ressource : `PlanSync:Model:TenantId`) | le point de terminaison du **projet** Foundry | aucun : votre connexion `az` |
+     | `ApiKey` | `OpenAI.Chat.ChatClient` + `ApiKeyCredential`, puis `AsIChatClient()` | `https://<hôte>/openai/v1/`, dérivé du point de terminaison du projet (`FoundryAgentFactory.OpenAIEndpoint`) | `Foundry:ApiKey` dans user-secrets |
+
+   - **Pourquoi la clé pour la preuve réelle (votre choix).** La ressource Foundry est dans un **autre** tenant que celui de Teams. Le jeton Azure CLI pour ce tenant exigeait une authentification multifacteur (`AADSTS50076`) que l'hôte, non interactif, ne peut pas fournir. Le point de terminaison du projet n'accepte qu'Entra ID ; le point de terminaison compatible OpenAI (`/openai/v1/`) accepte la clé. Le mode `AzureCli` reste le défaut et le chemin recommandé hors démonstration (pas de secret à faire tourner).
+   - Les paquets `OpenAI` et `Microsoft.Extensions.AI.OpenAI` étaient déjà là (dépendances de Microsoft Agent Framework) ; ils sont désormais **référencés directement et épinglés** aux mêmes versions (ADR 0002). `ArchitectureTests` les confine aux modules Decisions et à l'hôte, comme les autres SDK d'IA.
+
+8. **Modèle de la preuve réelle : le déploiement `gpt-4.1` (version 2025-04-14).** Le contrat d'extraction gelé fixe une température de 0, un `topP` de 1 et 600 jetons de sortie au plus. Un modèle de raisonnement refuserait ces réglages ou consommerait ces 600 jetons à réfléchir avant de répondre (non essayé : `gpt-4.1` a été choisi d'emblée). `benchmark/extraction.json` étant immuable, l'épinglage du modèle est noté ici plutôt que dans son champ `modelPin`.
+
+9. **Deux commandes d'opérateur**, sur le modèle de `graph-check` (codes et comptes, jamais de contenu) :
    - `plan-check` lit le fichier lié et affiche `outcome=read fields=N` (code 0). `plan-check --item <id>` demande un **autre** fichier du **même** drive (la commande ne peut pas viser une autre bibliothèque) : refus attendu (`AccessDenied` ou `NotFound`, code 5).
    - `model-check` (profil `PlanSync-LiveModel` obligatoire) : deux appels au modèle réel sur deux fils **synthétiques** de la recette (A : deux décisions → deux changements attendus ; B : une question et un terme privé → aucun). Il passe par **exactement** la requête du pilote (`ThreadAnalysisStep.BuildRequest`) et la même vérification (`DecisionAnalyzer`). Il affiche les changements trouvés, les jetons consommés et la latence ; code 6 si un cas échoue. Un test prouve que l'extracteur à règles passe les deux cas : un échec en réel désigne donc le modèle, pas la commande.
 
@@ -96,15 +108,39 @@ Jusqu'en P5, `ThreadDecisionFlow` n'était piloté que par des tests. P6 le bran
 - **Test UX Ignite (« P5b »)** : il demande un appel réel au modèle (résumé) et des cartes collaboratives. Proposé comme **P6b**, après la preuve réelle de P6, car la mécanique des cartes sert ensuite à P8.
 
 ## Questions ouvertes, tranchées par la preuve réelle
-- `Files.SelectedOperations.Selected` permet-il `GET …/content` ? La documentation de cette opération ne liste que `Files.Read.All` et au-dessus ; la page « selected permissions » dit qu'un rôle sur un fichier se comporte comme la permission équivalente limitée à ce fichier. Plausible, **non prouvé** : `plan-check` le dira.
-- Le fichier voisin répond-il 403 ou 404 ? Les deux prouvent le refus ; le code exact sera noté.
-- Le Socket Mode reçoit-il encore les messages **après une reconnexion** (réserve d'ADR 0009) ? À vérifier en premier.
+- **`Files.SelectedOperations.Selected` permet-il `GET …/content` ? Oui.** La documentation de cette opération ne listait que `Files.Read.All` et au-dessus ; avec le seul rôle `read` sur le fichier, `plan-check` a lu le contenu (`outcome=read fields=2`).
+- **Le fichier voisin répond-il 403 ou 404 ? 404 (`NotFound`).** Pour l'application, le fichier voisin n'existe pas : elle ne peut même pas savoir qu'il est là.
+- **Le Socket Mode reçoit-il encore les messages après une reconnexion ? Oui : la réserve d'ADR 0009 est levée.** Pendant le pilote, les trois régions se sont reconnectées d'elles-mêmes (`Region emea ready.`, `Region amer ready.`, `Region apac ready.`) ; la mention suivante a été reçue et traitée (`Started`, puis `Silent (NoDifference)`).
 
-## Preuve réelle prévue (sur votre accord, étape par étape)
-1. Déposer le Word synthétique (`benchmark/fixtures/Launch-plan.docx`) et une copie voisine dans le dossier « Fichiers » du canal pilote. Vérifier que l'historique des versions du fichier est disponible (ADR 0005, point 6 : c'est le retour arrière humain d'une écriture en P8).
-2. Ajouter la permission application `Files.SelectedOperations.Selected` à l'inscription du bot, puis le consentement administrateur.
-3. Attribuer le rôle `read` à l'application sur **le seul** fichier du plan (rompt l'héritage de ce fichier). Retour arrière : supprimer cette permission du fichier, retirer la permission de l'application.
-4. Ajouter dans user-secrets `PlanSync:Binding:DriveId`, `PlanSync:Binding:ItemId`, `PlanSync:Binding:PlanVisibleToChannelMembers=true`.
-5. `plan-check` (lecture attendue), puis `plan-check --item <copie voisine>` (refus attendu).
-6. Pilote `PlanSync-Socket` : d'abord la réserve de reconnexion, puis mention dans un fil A (proposition avec les valeurs **actuelles** du fichier), message sans mention (rien), mention dans un autre canal (rien), fil B (question, rien).
-7. Nom du déploiement Foundry, `model-check`, puis le pilote avec `PlanSync-LiveModel` (appels réels au modèle).
+## Preuve réelle (faite le 13/12/2026, étape par étape, sur votre accord)
+
+| # | Étape | Résultat |
+|---|---|---|
+| 1 | Word synthétique (`benchmark/fixtures/Launch-plan.docx`) et une copie voisine (`Launch-plan-copy.docx`) déposés par vous dans le dossier « Fichiers » du canal pilote | ✅ l'historique des versions s'ouvre (retour arrière humain d'une écriture en P8, ADR 0005) |
+| 2 | Permission application `Files.SelectedOperations.Selected` déclarée sur l'inscription du bot, puis consentement | ✅ **mais** `az ad app permission admin-consent` a répondu sans erreur **sans** créer l'attribution. Elle a été faite de façon ciblée : `POST /servicePrincipals/{Graph}/appRoleAssignedTo` (ce seul rôle, pour ce seul principal de service), puis relue |
+| 3 | Rôle `read` attribué à l'application sur **le seul** fichier du plan : `POST /drives/{d}/items/{plan}/permissions` avec `{"grantedToV2":{"application":{"id":…}},"roles":["read"]}` | ✅ fait par **vous**, dans votre terminal, avec Microsoft Graph PowerShell (permission déléguée `Files.ReadWrite.All`) : la connexion interactive (WAM) est impossible depuis le terminal non interactif de l'agent. Le script exigeait exactement un fichier de chaque nom. Après coup : permissions de l'équipe recopiées sur le fichier (héritage rompu) + `read` pour l'application ; la copie voisine n'a **aucune** permission d'application |
+| 4 | user-secrets : `PlanSync:Binding:DriveId`, `PlanSync:Binding:ItemId`, `PlanSync:Binding:PlanVisibleToChannelMembers=true` | ✅ |
+| 5 | `plan-check`, puis `plan-check --item <copie voisine>` | ✅ `plan-check: outcome=read fields=2 version=present graphRequests=4` (code 0), puis `plan-check: outcome=not-read problem=NotFound graphRequests=1` (code 5) |
+| 6 | `model-check` sur `gpt-4.1` (mode `ApiKey`) | ✅ cas A : `Beta launch: November 3 -> November 10; Pilot regions: 3 -> 2`, 699 + 60 jetons, 2,8 s ; cas B : aucun changement, 684 + 5 jetons, 1,5 s |
+| 7 | Pilote `PlanSync-Socket` (règles), puis `PlanSync-LiveModel` (`gpt-4.1`) | ✅ voir ci-dessous |
+
+Pilote, messages de la recette postés par vous dans de vrais fils (journal de l'hôte, étiquettes de fil anonymisées par `ThreadTags`) :
+
+| Extracteur | Fil | Ce que Teams a montré | Journal |
+|---|---|---|---|
+| règles | A : deux messages sans mention | rien | `NotTriggered (InScope)` × 2 |
+| règles | A : mention | « I found two differences… », `Beta launch: November 3 → November 10`, `Pilot regions: 3 → 2` | `Thread ce4d2b: Proposal (Proposed), changes=2, 7.1 s` |
+| règles | B : SILEX, « What if… five regions? », mention | rien | `Thread 5300fc: Silent (NoDifference), changes=0, 2.3 s` |
+| règles | mention dans un autre canal | rien | `OutOfScope (WrongChannel)` |
+| règles | B : nouvelle mention **après la reconnexion** des trois régions | rien | `Thread 5300fc: Silent (NoDifference), changes=0, 2.5 s` |
+| `gpt-4.1` | A2 (nouveau fil, mêmes messages) : mention | les deux mêmes différences | `Thread f73860: Proposal (Proposed), changes=2, 10.3 s` |
+| `gpt-4.1` | B2 (nouveau fil, mêmes messages) : mention | rien | `Thread 61691a: Silent (NoDifference), changes=0, 3.5 s` |
+
+**Observation, sans conclusion.** Dans A2, l'hôte n'a journalisé qu'un `NotTriggered` avant la mention au lieu de deux (B2 en a bien eu deux). Le résultat n'en dépend pas : à la mention, le fil entier est relu par Graph, pas reconstitué à partir des Activities reçues. À surveiller ; si cela se reproduit, ce sera pertinent pour le mode passif (P9), qui, lui, réagira aux messages reçus.
+
+**L'hôte émet aussi un avertissement du SDK au démarrage** (`BotTokenProvider` : « There's no credential for file downloads… client secret… »). Il concerne les téléchargements de pièces jointes **par le SDK Teams** via SharePoint, pas la lecture du plan par Graph, qui fonctionne (étape 5).
+
+Retour arrière (identifiants dans les notes de l'opérateur, jamais dans le dépôt) :
+- droit sur le fichier : `DELETE /drives/{d}/items/{plan}/permissions/{id}` (délégué `Files.ReadWrite.All`) ;
+- permission de l'application : `DELETE /servicePrincipals/{bot}/appRoleAssignments/{id}`, puis retrait de `requiredResourceAccess` ;
+- réglages : `dotnet user-secrets remove` des clés de l'étape 4 et du modèle.

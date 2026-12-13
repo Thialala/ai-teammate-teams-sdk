@@ -290,7 +290,7 @@ public class PilotTests
 
     [Fact]
     public void A_complete_mention_only_proposal_only_configuration_is_ready()
-        => Assert.Empty(PilotSetup.Problems(ReadyOptions(), TenantId));
+        => Assert.Empty(PilotSetup.Problems(ReadyOptions(), TenantId, modelKeyPresent: false));
 
     [Theory]
     [InlineData("no-item", "DriveId and ItemId")]
@@ -302,6 +302,7 @@ public class PilotTests
     [InlineData("ux-smoke-test", "UxSmokeTestEnabled")]
     [InlineData("model-without-endpoint", "ProjectEndpoint")]
     [InlineData("model-without-deployment", "Deployment")]
+    [InlineData("model-key-missing", "Foundry:ApiKey")]
     public void The_pilot_refuses_to_start_and_names_the_setting(string change, string expected)
     {
         PlanSyncOptions options = ReadyOptions();
@@ -317,11 +318,21 @@ public class PilotTests
             case "ux-smoke-test": options.UxSmokeTestEnabled = true; break;
             case "model-without-endpoint": options.LiveModelEnabled = true; options.Model.Deployment = "d"; break;
             case "model-without-deployment": options.LiveModelEnabled = true; options.Model.ProjectEndpoint = "https://example.test/"; break;
+            case "model-key-missing":
+                options.LiveModelEnabled = true;
+                options.Model = new ModelOptions { ProjectEndpoint = "https://example.test/", Deployment = "d", Authentication = ModelAuthentication.ApiKey };
+                break;
         }
 
-        string problem = Assert.Single(PilotSetup.Problems(options, tenant));
+        string problem = Assert.Single(PilotSetup.Problems(options, tenant, modelKeyPresent: false));
         Assert.Contains(expected, problem, StringComparison.Ordinal);
     }
+
+    [Fact]
+    public void The_api_key_path_uses_the_openai_compatible_endpoint_of_the_same_resource()
+        => Assert.Equal(
+            new Uri("https://resource.services.ai.azure.com/openai/v1/"),
+            FoundryAgentFactory.OpenAIEndpoint(new Uri("https://resource.services.ai.azure.com/api/projects/project-1")));
 
     // ---- model-check -------------------------------------------------------------------------------
 

@@ -575,5 +575,12 @@ public class DecisionTests
         Assert.All(
             new[] { disabled, noEndpoint, notHttps, noDeployment },
             options => Assert.Throws<InvalidOperationException>(() => FoundryAgentFactory.Create(options, contract, credential)));
+
+        // The API-key path has the same guards, and refuses an empty key.
+        PlanSyncOptions ready = new() { LiveModelEnabled = true, Model = { ProjectEndpoint = "https://example.test/", Deployment = "d" } };
+        Assert.All(
+            new[] { disabled, noEndpoint, notHttps, noDeployment },
+            options => Assert.Throws<InvalidOperationException>(() => FoundryAgentFactory.CreateWithApiKey(options, contract, "key")));
+        Assert.Throws<InvalidOperationException>(() => FoundryAgentFactory.CreateWithApiKey(ready, contract, " "));
     }
 }

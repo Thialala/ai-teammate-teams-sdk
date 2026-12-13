@@ -18,6 +18,9 @@
     <PackageVersion Include="Microsoft.Agents.AI.Foundry" Version="1.29.0-preview.261207.1" />
     <PackageVersion Include="Azure.AI.Projects" Version="3.0.0" />
     <PackageVersion Include="Azure.Identity" Version="1.21.0" />
+    <!-- Already resolved transitively at these versions; pinned because the API-key path uses them directly (ADR 0010). -->
+    <PackageVersion Include="OpenAI" Version="2.15.0" />
+    <PackageVersion Include="Microsoft.Extensions.AI.OpenAI" Version="11.0.1" />
   </ItemGroup>
 
   <ItemGroup Label="Word document access">

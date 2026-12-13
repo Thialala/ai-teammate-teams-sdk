@@ -15,8 +15,8 @@ Application « coéquipier » pour Microsoft Teams, en **C# / .NET 10**. Dans un
 | P2 | Cœur métier hors Teams : lecture/écriture Word, fenêtre de fil, extraction, comparaison, approbation, 27 cas hors ligne | ✅ terminé (ADR 0006) |
 | P3 | Connexion Teams en Socket Mode, sonde de connectivité, échec d'authentification journalisé sans contenu | ✅ terminé : réponse visible dans un fil Teams, y compris après redémarrage ; échec d'authentification propre (ADR 0007) |
 | P4 | RSC : liste autorisée avant Graph, réception passive comptée, lecture racine + réponses, refus hors consentement | ✅ terminé avec deux réserves : réception passive, lecture de la racine et des réponses, et refus hors liste prouvés sur le tenant. Les refus côté Graph (équipe sans consentement, autre identité) ne sont pas prouvés (ADR 0008). |
-| P5 | Fils : réponse différée en L2 sous la bonne racine, adresse vérifiée, un traitement à la fois par fil, aucun mélange | ✅ terminé avec une réserve : sur le tenant, une mention en racine ou en réponse reçoit sa réponse en arrière-plan, sous la bonne racine, et Graph le vérifie ; deux fils ne se mélangent pas. La sérialisation de mentions rapprochées n'est prouvée que hors ligne, et la livraison après une reconnexion du Socket Mode est à vérifier en P6 (ADR 0009). Test UX Ignite reporté à P6. |
-| **P6** | **Proposition en texte sur mention ; droit `read` sur le seul fichier du plan** | 🟡 **code et tests terminés (378 tests)** ; preuve sur le tenant (droit sur le fichier, `plan-check`, `model-check`, pilote dans un vrai fil) en attente de votre accord (ADR 0010). |
+| P5 | Fils : réponse différée en L2 sous la bonne racine, adresse vérifiée, un traitement à la fois par fil, aucun mélange | ✅ terminé : sur le tenant, une mention en racine ou en réponse reçoit sa réponse en arrière-plan, sous la bonne racine, et Graph le vérifie ; deux fils ne se mélangent pas. La sérialisation de mentions rapprochées n'est prouvée que hors ligne (ADR 0009). La livraison après une reconnexion du Socket Mode a été prouvée en P6 (ADR 0010). Test UX Ignite reporté (proposé en P6b). |
+| **P6** | **Proposition en texte sur mention ; droit `read` sur le seul fichier du plan** | ✅ **terminé (382 tests)** : sur le tenant, le seul fichier du plan est lisible et son voisin invisible (`NotFound`) ; une mention propose les deux différences dans un vrai fil, avec l'extracteur à règles puis avec le modèle réel `gpt-4.1` ; sans mention, hors canal ou sans décision, rien (ADR 0010). |
 | P7 → P10 | Progression, approbation, mode passif, exploitation | à faire, une phase à la fois sur accord |
 
 Aucun appel cloud n'est fait par défaut : l'application démarre en `Transport=Disabled`, ne se connecte à rien, n'écrit rien. Depuis P6, **le pilote branche le cœur métier sur Teams** (profils `PlanSync-Socket` et `PlanSync-LiveModel`) : mention seulement, proposition en texte seulement, aucune écriture. Il refuse de démarrer tant que la liaison (canal **et** fichier du plan) et la confirmation d'audience manquent. Trois profils de diagnostic se connectent aussi à Teams, chacun pour une seule vérification :
@@ -24,7 +24,7 @@ Aucun appel cloud n'est fait par défaut : l'application démarre en `Transport=
 - `PlanSync-RscCheck` relit le fil mentionné par Graph et ne répond que par des comptes ;
 - `PlanSync-ThreadCheck` répond 5 s plus tard, en arrière-plan, sous la racine du fil mentionné, puis vérifie sa place par Graph.
 
-> ⚠️ **Honnêteté sur P2.** Les 27 cas « hors ligne » passent avec un extracteur **à règles** écrit pour la recette : il valide la **chaîne** (périmètre → fenêtre → vérification → proposition → approbation → écriture), **pas la qualité d'un vrai modèle**. Les modes `live-model` et Teams restent `NOT_RUN` : ils exigent votre accord explicite (modèle, tenant).
+> ⚠️ **Honnêteté sur P2.** Les 27 cas « hors ligne » passent avec un extracteur **à règles** écrit pour la recette : il valide la **chaîne** (périmètre → fenêtre → vérification → proposition → approbation → écriture), **pas la qualité d'un vrai modèle**. Les modes `live-model` et Teams de la grille des 27 cas restent `NOT_RUN`. Seuls les cas A et B de la recette ont été rejoués sur le modèle réel (`model-check`) et dans un vrai fil Teams (P6, ADR 0010).
 
 ## Structure
 
@@ -59,7 +59,7 @@ Règles de dépendance (vérifiées par `ArchitectureTests`) : un module n'utili
 ## Commandes
 
 ```powershell
-# Compiler et lancer tous les tests (hors ligne, aucun cloud) : 378 tests
+# Compiler et lancer tous les tests (hors ligne, aucun cloud) : 382 tests
 dotnet test PlanSync.slnx
 
 # Seulement les 27 cas de recette hors ligne
@@ -85,7 +85,7 @@ Les fichiers de `benchmark/` sont versionnés et immuables : en cas de perte, `g
 
 Les profils suivants se connectent à Teams ou s'y préparent :
 - `PlanSync-Socket` : **le pilote** (P6), avec l'extracteur **à règles** (aucun coût de modèle ; le journal le signale) ;
-- `PlanSync-LiveModel` : le même pilote avec le **modèle réel** Foundry (votre connexion Azure CLI, aucune clé) ; c'est aussi le profil de `model-check` ;
+- `PlanSync-LiveModel` : le même pilote avec le **modèle réel** Foundry (votre connexion Azure CLI par défaut, ou une clé d'API si `PlanSync:Model:Authentication=ApiKey`) ; c'est aussi le profil de `model-check` ;
 - `PlanSync-Probe` : Socket Mode + sonde de connectivité (P3) ;
 - `PlanSync-RscCheck` : Socket Mode + vérification de lecture RSC (P4) ;
 - `PlanSync-ThreadCheck` : Socket Mode + vérification des réponses différées dans le bon fil (P5) ;
@@ -102,7 +102,7 @@ Ne les lancez que sur accord, avec les identifiants dans `dotnet user-secrets` (
 
 | Fichier de test | Ce qu'il garantit |
 |---|---|
-| `PilotTests` | **Fichier** : 4 requêtes, le jeton Graph **jamais** envoyé à l'URL de téléchargement, contenu servi directement accepté ; 401/403/404/500 → un code et aucun téléchargement ; dossier, PDF, fichier trop gros refusés **avant** le téléchargement ; contenu plus gros qu'annoncé coupé ; fichier enregistré pendant la lecture rejeté ; redirection `http` non suivie ; sans jeton, aucune requête ; attente unique sur 429. **Plan** : valeurs exactes et version du fichier lié ; aucune écriture en P6. **Pilote** (vraie chaîne, faux Graph) : une mention publie les valeurs **actuelles** du fichier sous la racine, en ne demandant que le fichier lié ; sans mention ou dans un autre canal, 0 lecture et 0 requête ; plan refusé → abstention ; aucune différence → rien ; publication en échec signalée. **Démarrage** : configuration prête acceptée, 9 raisons de refus nommées. **`model-check`** : l'extracteur à règles passe les deux cas ; un modèle muet ou injoignable échoue. |
+| `PilotTests` | **Fichier** : 4 requêtes, le jeton Graph **jamais** envoyé à l'URL de téléchargement, contenu servi directement accepté ; 401/403/404/500 → un code et aucun téléchargement ; dossier, PDF, fichier trop gros refusés **avant** le téléchargement ; contenu plus gros qu'annoncé coupé ; fichier enregistré pendant la lecture rejeté ; redirection `http` non suivie ; sans jeton, aucune requête ; attente unique sur 429. **Plan** : valeurs exactes et version du fichier lié ; aucune écriture en P6. **Pilote** (vraie chaîne, faux Graph) : une mention publie les valeurs **actuelles** du fichier sous la racine, en ne demandant que le fichier lié ; sans mention ou dans un autre canal, 0 lecture et 0 requête ; plan refusé → abstention ; aucune différence → rien ; publication en échec signalée. **Démarrage** : configuration prête acceptée, 10 raisons de refus nommées (dont la clé d'API manquante en mode `ApiKey`). **`model-check`** : l'extracteur à règles passe les deux cas ; un modèle muet ou injoignable échoue. **Modèle par clé** : le point de terminaison `/openai/v1/` est dérivé du projet Foundry. |
 | `HostSafetyTests`, `TeamsDeliveryTests` | (ajouts) Aucun fichier lié ni confirmation d'audience par défaut ; seul `PlanSync-LiveModel` active le modèle réel. |
 
 ## Ce que couvrent les tests de P5
@@ -153,7 +153,7 @@ Ne les lancez que sur accord, avec les identifiants dans `dotnet user-secrets` (
 
 ## Secrets
 
-Aucun secret n'est stocké dans le workspace, dans les profils de lancement ni dans les journaux. Les identifiants du bot sont dans `dotnet user-secrets` (profil utilisateur, hors dépôt) : voir [`docs/adr/0004`](./docs/adr/0004-identities-and-credentials.md). Les clés attendues par l'hôte : `AzureAd:TenantId`, `AzureAd:ClientId`, `AzureAd:ClientCredentials:0:ClientSecret` (et `AzureAd:Instance`, `AzureAd:ClientCredentials:0:SourceType` = `ClientSecret`). Pour la vérification RSC (P4), la liste autorisée : `PlanSync:Binding:TenantId`, `PlanSync:Binding:TeamId` et `PlanSync:Binding:ChannelId` (identifiants, pas des secrets, mais propres au tenant : ils restent hors du dépôt). Pour le pilote (P6), en plus : `PlanSync:Binding:DriveId`, `PlanSync:Binding:ItemId`, `PlanSync:Binding:PlanVisibleToChannelMembers` (votre confirmation d'audience, ADR 0010) et, pour le modèle réel, `PlanSync:Model:ProjectEndpoint` et `PlanSync:Model:Deployment`. Pour les lister sans afficher les valeurs :
+Aucun secret n'est stocké dans le workspace, dans les profils de lancement ni dans les journaux. Les identifiants du bot sont dans `dotnet user-secrets` (profil utilisateur, hors dépôt) : voir [`docs/adr/0004`](./docs/adr/0004-identities-and-credentials.md). Les clés attendues par l'hôte : `AzureAd:TenantId`, `AzureAd:ClientId`, `AzureAd:ClientCredentials:0:ClientSecret` (et `AzureAd:Instance`, `AzureAd:ClientCredentials:0:SourceType` = `ClientSecret`). Pour la vérification RSC (P4), la liste autorisée : `PlanSync:Binding:TenantId`, `PlanSync:Binding:TeamId` et `PlanSync:Binding:ChannelId` (identifiants, pas des secrets, mais propres au tenant : ils restent hors du dépôt). Pour le pilote (P6), en plus : `PlanSync:Binding:DriveId`, `PlanSync:Binding:ItemId`, `PlanSync:Binding:PlanVisibleToChannelMembers` (votre confirmation d'audience, ADR 0010) et, pour le modèle réel, `PlanSync:Model:ProjectEndpoint` et `PlanSync:Model:Deployment`, plus soit `PlanSync:Model:TenantId` (tenant de la ressource Foundry, pour votre connexion Azure CLI), soit `PlanSync:Model:Authentication=ApiKey` et le secret `Foundry:ApiKey`. Pour les lister sans afficher les valeurs :
 
 ```powershell
 dotnet user-secrets list --project src/PlanSync.TeamsSdkHost | ForEach-Object { ($_ -split ' = ', 2)[0] }

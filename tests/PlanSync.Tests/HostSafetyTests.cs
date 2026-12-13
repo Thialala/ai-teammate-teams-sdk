@@ -92,6 +92,7 @@ public class HostSafetyTests
         // No model is configured by default, and the windows are bounded.
         Assert.Null(options.Model.ProjectEndpoint);
         Assert.Null(options.Model.Deployment);
+        Assert.Null(options.Model.TenantId);
         Assert.Equal((TimeSpan.FromDays(7), 40, 3), (options.Window.MaxAge, options.Window.MaxMessages, options.Window.MaxPages));
         Assert.Equal(TimeSpan.FromHours(24), options.ProposalTimeToLive);
     }

@@ -94,14 +94,38 @@ public sealed class ThreadWindowOptions
     public int MaxPages { get; set; } = 3;
 }
 
+/// <summary>How the app proves who it is to the Foundry resource.</summary>
+public enum ModelAuthentication
+{
+    /// <summary>Microsoft Entra ID through the operator's Azure CLI sign-in, on the Foundry project endpoint. No key.</summary>
+    AzureCli,
+
+    /// <summary>
+    /// The resource's API key, on its OpenAI-compatible endpoint (<c>/openai/v1/</c>). The key is read from user-secrets
+    /// (<see cref="ModelOptions.ApiKeySetting"/>), never from these options, and never logged.
+    /// </summary>
+    ApiKey,
+}
+
 /// <summary>Identifiers of the existing Foundry model deployment. These are not secrets; credentials never live here.</summary>
 public sealed class ModelOptions
 {
-    /// <summary>Foundry project endpoint (https://...).</summary>
+    /// <summary>Where the API key lives (user-secrets) when <see cref="Authentication"/> is <see cref="ModelAuthentication.ApiKey"/>.</summary>
+    public const string ApiKeySetting = "Foundry:ApiKey";
+
+    /// <summary>Foundry project endpoint (https://...). With an API key, only its host is used.</summary>
     public string? ProjectEndpoint { get; set; }
 
     /// <summary>Name of the existing model deployment.</summary>
     public string? Deployment { get; set; }
+
+    public ModelAuthentication Authentication { get; set; } = ModelAuthentication.AzureCli;
+
+    /// <summary>
+    /// The Azure directory (tenant) that holds the Foundry project, when it is not the Azure CLI's default one.
+    /// It can differ from the Teams tenant: the model is reached with the operator's Azure CLI sign-in, not the bot's identity.
+    /// </summary>
+    public string? TenantId { get; set; }
 }
 
 /// <summary>

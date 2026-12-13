@@ -39,6 +39,9 @@ public class ArchitectureTests
     [
         (TeamsSdk, new Regex(@"(?<![\w.])Microsoft\.Teams\b")),
         (AgentFramework, new Regex(@"(?<![\w.])Microsoft\.(Agents|Extensions\.AI)\b")),
+
+        // The OpenAI client (model calls with the resource's API key) counts as model access, like Agent Framework.
+        (AgentFramework, new Regex(@"(?<![\w.])OpenAI\.[A-Z]\w*|\busing\s+OpenAI\s*;")),
         (AzureSdk, new Regex(@"(?<![\w.])Azure\.\w")),
         (OpenXml, new Regex(@"(?<![\w.])DocumentFormat\.OpenXml\b")),
     ];
@@ -93,6 +96,8 @@ public class ArchitectureTests
     [InlineData("Context", "namespace PlanSync.Modules.Context;\nvar c = new Azure.Identity.AzureCliCredential();", "Azure SDK")]
     [InlineData("Teams", "namespace PlanSync.Modules.Teams;\nusing Microsoft.Agents.AI;", "Agent Framework")]
     [InlineData("Approval", "namespace PlanSync.Modules.Approval;\nusing Microsoft.Extensions.AI;", "Agent Framework")]
+    [InlineData("Graph", "namespace PlanSync.Modules.Graph;\nusing OpenAI;", "Agent Framework")]
+    [InlineData("Context", "namespace PlanSync.Modules.Context;\nvar c = new OpenAI.Chat.ChatClient(\"m\", \"k\");", "Agent Framework")]
     [InlineData("Approval", "namespace PlanSync.Modules.Context;", "namespace")]
     [InlineData("Progress", "namespace PlanSync.Modules.Progress;\nvar h = PlanSync.TeamsSdkHost.SocketHost.RunAsync;", "host")]
     [InlineData("PlanDocument", "namespace PlanSync.Modules.PlanDocument;\nusing Microsoft.Teams.Apps;", "Teams SDK")]

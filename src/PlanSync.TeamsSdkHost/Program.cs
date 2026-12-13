@@ -31,7 +31,7 @@ switch (args)
     case [PlanCheckCommand.Name, ..]:
         return await PlanCheckCommand.RunAsync(args[1..], options);
     case [ModelCheckCommand.Name, ..]:
-        return await ModelCheckCommand.RunAsync(args[1..], options);
+        return await ModelCheckCommand.RunAsync(args[1..], options, bootstrap[ModelOptions.ApiKeySetting]);
 }
 
 switch (options.Transport)

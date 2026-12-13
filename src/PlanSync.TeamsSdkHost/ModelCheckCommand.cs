@@ -1,6 +1,5 @@
 using System.Collections.Immutable;
 using System.Diagnostics;
-using Azure.Identity;
 using PlanSync.Contracts;
 using PlanSync.Modules.Decisions;
 using PlanSync.TeamsSdkHost.Flow;
@@ -64,7 +63,7 @@ internal static class ModelCheckCommand
             []),
     ];
 
-    public static async Task<int> RunAsync(string[] args, PlanSyncOptions options)
+    public static async Task<int> RunAsync(string[] args, PlanSyncOptions options, string? modelApiKey)
     {
         if (args.Length > 0)
         {
@@ -81,8 +80,7 @@ internal static class ModelCheckCommand
         IDecisionExtractor extractor;
         try
         {
-            ExtractionContract contract = ExtractionContract.LoadDefault();
-            extractor = new MafDecisionExtractor(FoundryAgentFactory.Create(options, contract, new AzureCliCredential()), contract);
+            extractor = PilotSetup.CreateLiveExtractor(options, modelApiKey);
         }
         catch (InvalidOperationException e)
         {
@@ -90,7 +88,9 @@ internal static class ModelCheckCommand
             return ExitCodes.InvalidConfiguration;
         }
 
-        Console.WriteLine($"{Name}: deployment={options.Model.Deployment} cases={Cases.Length} (synthetic threads, one model call each)");
+        Console.WriteLine(
+            $"{Name}: deployment={options.Model.Deployment} authentication={options.Model.Authentication} "
+            + $"cases={Cases.Length} (synthetic threads, one model call each)");
 
         bool allPassed = true;
         foreach (CheckCase check in Cases)

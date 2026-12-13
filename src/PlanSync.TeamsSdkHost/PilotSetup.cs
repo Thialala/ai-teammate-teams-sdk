@@ -1,4 +1,6 @@
+using Azure.Core;
 using Azure.Identity;
+using Microsoft.Agents.AI;
 using Microsoft.Extensions.Logging;
 using PlanSync.Contracts;
 using PlanSync.Modules.Approval;
@@ -17,7 +19,8 @@ internal static class PilotSetup
     /// Every reason the pilot must NOT start, as a sentence naming the setting (never its value). Empty = ready.
     /// Pure function: the tests replay every case without a tenant.
     /// </summary>
-    public static IReadOnlyList<string> Problems(PlanSyncOptions options, string botTenantId)
+    /// <param name="modelKeyPresent">Whether <see cref="ModelOptions.ApiKeySetting"/> has a value (the value itself never comes here).</param>
+    public static IReadOnlyList<string> Problems(PlanSyncOptions options, string botTenantId, bool modelKeyPresent)
     {
         List<string> problems = [];
 
@@ -65,25 +68,29 @@ internal static class PilotSetup
             {
                 problems.Add("PlanSync:Model:Deployment must be set when PlanSync:LiveModelEnabled is true.");
             }
+
+            if (options.Model.Authentication == ModelAuthentication.ApiKey && !modelKeyPresent)
+            {
+                problems.Add($"{ModelOptions.ApiKeySetting} must be set (user-secrets) when PlanSync:Model:Authentication is ApiKey.");
+            }
         }
 
         return problems;
     }
 
     /// <summary>
-    /// The real model when <see cref="PlanSyncOptions.LiveModelEnabled"/> is on (signed in with your Azure CLI account,
-    /// no key), otherwise the offline rules. The log says loudly which one runs: a rule-based answer is never a model result.
+    /// The real model when <see cref="PlanSyncOptions.LiveModelEnabled"/> is on, otherwise the offline rules.
+    /// The log says loudly which one runs: a rule-based answer is never a model result.
     /// </summary>
-    public static IDecisionExtractor CreateExtractor(PlanSyncOptions options, ILogger logger)
+    public static IDecisionExtractor CreateExtractor(PlanSyncOptions options, string? modelApiKey, ILogger logger)
     {
-        ExtractionContract contract = ExtractionContract.LoadDefault();
-
         if (options.LiveModelEnabled)
         {
             logger.LogInformation(
-                "[pilot] Extractor: Foundry model, deployment {Deployment} (Azure CLI sign-in). Each analysed mention is one model call.",
-                options.Model.Deployment);
-            return new MafDecisionExtractor(FoundryAgentFactory.Create(options, contract, new AzureCliCredential()), contract);
+                "[pilot] Extractor: Foundry model, deployment {Deployment} ({Authentication}). Each analysed mention is one model call.",
+                options.Model.Deployment,
+                options.Model.Authentication);
+            return CreateLiveExtractor(options, modelApiKey);
         }
 
         logger.LogWarning(
@@ -91,6 +98,27 @@ internal static class PilotSetup
             + "Use the PlanSync-LiveModel profile for the real model.");
         return new RuleBasedExtractor();
     }
+
+    /// <summary>
+    /// The real model, the same way for the pilot and for <c>model-check</c>: Entra ID through the Azure CLI by default,
+    /// or the resource's API key when <c>PlanSync:Model:Authentication</c> is <see cref="ModelAuthentication.ApiKey"/>.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">The live model is off or not configured (setting names only).</exception>
+    public static IDecisionExtractor CreateLiveExtractor(PlanSyncOptions options, string? modelApiKey)
+    {
+        ExtractionContract contract = ExtractionContract.LoadDefault();
+        AIAgent agent = options.Model.Authentication == ModelAuthentication.ApiKey
+            ? FoundryAgentFactory.CreateWithApiKey(options, contract, modelApiKey ?? string.Empty)
+            : FoundryAgentFactory.Create(options, contract, ModelCredential(options));
+        return new MafDecisionExtractor(agent, contract);
+    }
+
+    /// <summary>
+    /// The operator's Azure CLI sign-in, in the Foundry project's directory when <c>PlanSync:Model:TenantId</c> is set.
+    /// No key, no secret: the CLI holds the sign-in and hands out short-lived tokens.
+    /// </summary>
+    public static TokenCredential ModelCredential(PlanSyncOptions options)
+        => new AzureCliCredential(new AzureCliCredentialOptions { TenantId = options.Model.TenantId });
 
     /// <summary>
     /// Assembles the pilot from its parts. Every part is an interface or a plain object, so the tests build the same

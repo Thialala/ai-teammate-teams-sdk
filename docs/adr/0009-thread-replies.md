@@ -102,5 +102,7 @@ Autres constats :
   - les sockets se disent prêtes (`Aggregate status: Ready`) mais ne reçoivent plus rien.
 
   Le second cas serait grave : PlanSync deviendrait muet sans le savoir. **À vérifier au début de la preuve réelle de P6** : redémarrer l'hôte, envoyer une mention, attendre une reconnexion, puis envoyer une autre mention. Ce point concerne aussi l'exploitation (P10) : le mode HTTPS, prévu pour la production, n'a pas ce problème de socket.
+
+  **Vérifié en P6 (13/12/2026, ADR 0010)** : après une reconnexion spontanée des trois régions, la mention suivante a été reçue et traitée. Le second cas n'a donc pas été reproduit. Une seule observation ne prouve pas qu'il n'arrive jamais : un compteur d'Activities reçues par période (P10) le rendrait visible en exploitation.
 - Cartes, progression, clic et carte partagée dans le fil : P7, P8.
 - Test UX Ignite (« P5b ») : reporté à P6, qui branchera de toute façon le modèle réel (décision du 13/12/2026).
