@@ -65,13 +65,14 @@ public class AppPackageTests
 
     [Theory]
     [MemberData(nameof(Manifests))]
-    public void The_app_is_not_enabled_in_private_or_shared_channels(string path)
+    public void Channel_support_is_the_minimum_teams_requires_and_the_code_keeps_private_and_shared_channels_out(string path)
     {
-        // The pilot excludes private and shared channels (guide §4). Manifest v1.25+ enables them with
-        // "supportsChannelFeatures": "tier1"; older manifests with "supportedChannelTypes".
+        // Teams refuses to install an app without "supportsChannelFeatures": "tier1" (observed 13/12/2026, ADR 0008), although
+        // the pilot excludes private and shared channels (guide §4). So the manifest declares exactly tier1, never the legacy
+        // "supportedChannelTypes", and the exclusion is enforced by ScopePolicy (NotStandardChannel, see ContextTests).
         using JsonDocument manifest = Load(path);
 
-        Assert.False(manifest.RootElement.TryGetProperty("supportsChannelFeatures", out _));
+        Assert.Equal("tier1", manifest.RootElement.GetProperty("supportsChannelFeatures").GetString());
         Assert.False(manifest.RootElement.TryGetProperty("supportedChannelTypes", out _));
     }
 

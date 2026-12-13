@@ -6,7 +6,7 @@
 
 | Fait (local, testé) | Pas encore fait (tenant, chaque étape sur votre accord) |
 |---|---|
-| Lecture d'une `Activity` Teams en contexte de confiance : tenant, équipe (GUID), canal, racine du fil | ~~Manifeste mis à niveau~~ ✅ **fait** : version 1.0.3, portée `team`, RSC `ChannelMessage.Read.Group`, `webApplicationInfo`, ni canal privé ni partagé (ADR 0008, « Preuves ») |
+| Lecture d'une `Activity` Teams en contexte de confiance : tenant, équipe (GUID), canal, racine du fil | ~~Manifeste mis à niveau~~ ✅ **fait** : version 1.0.4, portée `team`, RSC `ChannelMessage.Read.Group`, `webApplicationInfo`, `supportsChannelFeatures: tier1` exigé par Teams (ADR 0008, « Preuves ») |
 | Liste autorisée appliquée **avant** tout appel Graph (tests : 0 requête hors liste) | Consentement du propriétaire de l'équipe |
 | Lecteur Graph : racine puis réponses, budget de pages, `Retry-After`, jeton jamais hors de Graph | Réception passive comptée en vrai |
 | Raisons d'échec sans contenu (`Forbidden`, `NotFound`, `Throttled`…) | Lecture réelle racine + réponses ; refus réels (équipe non consentie, autre identité, autre canal) |
@@ -71,7 +71,7 @@ La liste autorisée attend trois clés dans `user-secrets` : `PlanSync:Binding:T
 
 ## 6. Expériences avec le tenant (dans l'ordre, chacune sur votre accord)
 
-1. **Mise à niveau du manifeste** de l'application `PlanSync Ignite`, avec la CLI. On télécharge d'abord le manifeste actuel (hors du dépôt) pour savoir d'où l'on part. Les commandes exactes et leurs pièges sont dans [`appPackage/README.md`](../appPackage/README.md) : pas de `--dry-run` ni de `--version` utilisable sur `teams app update`, ressource en `api://…`, retrait de `supportsChannelFeatures`.
+1. **Mise à niveau du manifeste** de l'application `PlanSync Ignite`, avec la CLI. On télécharge d'abord le manifeste actuel (hors du dépôt) pour savoir d'où l'on part. Les commandes exactes et leurs pièges sont dans [`appPackage/README.md`](../appPackage/README.md) : pas de `--dry-run` ni de `--version` utilisable sur `teams app update`, ressource en `api://…`, **garder** `supportsChannelFeatures: tier1`.
 
    Ensuite, on télécharge le manifeste **hors du dépôt** et on rejoue les règles :
 

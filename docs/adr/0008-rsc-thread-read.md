@@ -74,7 +74,11 @@ P4 ne fait encore **aucune analyse** : il ne prouve que l'accès.
 8. **Le manifeste vit côté Teams.**
    - La CLI 3.1.0 le modifie (`teams app update --scopes team --web-app-info-id … --web-app-info-resource api://botid-…`, `teams app rsc set`, `teams app manifest update --remove …`) et le télécharge (`teams app manifest download`, `teams app package download`). Les pièges constatés sont dans `appPackage/README.md`.
    - `webApplicationInfo.resource` passe de `https://RscBasedStoreApp` (exemple de la documentation) à `api://botid-<botId>`, seule forme acceptée par la CLI. La documentation RSC précise que cette valeur est optionnelle et n'accorde aucun accès.
-   - La CLI ajoute par défaut `"supportsChannelFeatures": "tier1"`, qui ouvre l'application aux canaux **privés et partagés**. Le pilote les exclut : une règle de test l'interdit et la clé est retirée du manifeste réel.
+   - La CLI ajoute par défaut `"supportsChannelFeatures": "tier1"`, qui rend l'application **ajoutable** aux canaux privés et partagés. Nous l'avions retiré, puisque le pilote les exclut. Mais Teams a alors **refusé l'installation dès l'ouverture du lien**, avec le message *« Update your manifest to include supportsChannelFeatures=tier1… »*. La clé est donc remise (v1.0.4).
+   - L'exclusion repose désormais sur deux garde-fous :
+     - **la RSC** : elle ne s'étend à un canal privé ou partagé que si quelqu'un y ajoute explicitement l'application (documentation Teams) ;
+     - **le code** : `ScopePolicy` rend `NotStandardChannel` avant tout appel Graph.
+   - Une règle de test impose exactement `tier1` et interdit l'ancienne clé `supportedChannelTypes`.
    - `AppPackageTests` rejoue les règles du pilote sur le manifeste **réellement téléchargé** quand `PLANSYNC_ACTUAL_MANIFEST` désigne le fichier, gardé hors du dépôt.
 
 ## Principaux réels (prompt, item 5)
@@ -97,8 +101,10 @@ Règles qui en découlent :
 | Étape | Résultat |
 |---|---|
 | 1. Manifeste de départ (téléchargé hors dépôt) | Version 1.0.0, portées `personal`, `team`, `groupChat`, aucun `webApplicationInfo`, aucune RSC, `supportsChannelFeatures: tier1`. |
-| 1. Mise à niveau par la CLI (13/12/2026) | `app update` (portée `team`, `webApplicationInfo`, nom long, descriptions), `app rsc set`, puis `manifest update --remove supportsChannelFeatures` (après un `--dry-run` qui ne montrait que ce retrait). Version finale **1.0.3**, incrémentée par la CLI à chaque modification. |
-| 1. Vérification du manifeste réel | `AppPackageTests` sur le manifeste téléchargé : **6/6**. Portée `team` seule, un droit RSC unique `ChannelMessage.Read.Group` (`Application`), `webApplicationInfo.id` = `botId`, pas de canaux privés ou partagés, aucun droit `.All`, d'envoi ou de membres. Package : `color.png` 192×192, `outline.png` 32×32, manifeste du ZIP identique au manifeste téléchargé. |
+| 1. Mise à niveau par la CLI (13/12/2026) | `app update` (portée `team`, `webApplicationInfo`, nom long, descriptions), `app rsc set`, puis `manifest update --remove supportsChannelFeatures` (après un `--dry-run` qui ne montrait que ce retrait). Version 1.0.3 ; la CLI incrémente la version à chaque modification. |
+| 1. Vérification du manifeste réel | `AppPackageTests` sur le manifeste téléchargé : **6/6**. Portée `team` seule, un droit RSC unique `ChannelMessage.Read.Group` (`Application`), `webApplicationInfo.id` = `botId`, aucun droit `.All`, d'envoi ou de membres. Package : `color.png` 192×192, `outline.png` 32×32, manifeste du ZIP identique au manifeste téléchargé. |
+| 2. Mise à niveau dans l'équipe | Pas de bouton « Mettre à jour » (`needsReinstall`). Après désinstallation, la réinstallation par lien échoue **dès l'ouverture**, avec le message *« Update your manifest to include supportsChannelFeatures=tier1 to enable support for your app across all channel types »*. |
+| 2. Correction | `manifest update --set-json supportsChannelFeatures="tier1"` (après un `--dry-run` qui ne montrait que cet ajout) : version **1.0.4**. Règles rejouées sur le manifeste réel : **6/6**. |
 
 ## Ce qui n'est PAS prouvé (à ce stade)
 - La mise à niveau dans l'équipe et le **consentement** du propriétaire (la CLI indique `needsReinstall`).

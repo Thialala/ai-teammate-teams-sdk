@@ -22,6 +22,7 @@
     "color": "color.png"
   },
   "accentColor": "#5B5FC7",
+  "supportsChannelFeatures": "tier1",
   "bots": [
     {
       "botId": "{{BOT_ID}}",

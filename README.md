@@ -98,7 +98,7 @@ Ne les lancez que sur accord, avec les identifiants dans `dotnet user-secrets` (
 | `ContextTests` | (ajout) Tenant et équipe comparés sans tenir compte de la casse, canal exact. |
 | `HostSafetyTests`, `TeamsDeliveryTests` | (ajouts) Vérification RSC désactivée et aucune liste autorisée par défaut ; seul `PlanSync-RscCheck` l'active. |
 | `SdkSurfaceTests` | (ajout) Le fournisseur de jeton du SDK est bien résolu tel que l'hôte le résout (service à clé `"AzureAd"`). |
-| `AppPackageTests` | (ajout) Les règles du manifeste se rejouent aussi sur le manifeste réel téléchargé, via `PLANSYNC_ACTUAL_MANIFEST`. Nouvelle règle : ni canal privé ni partagé (`supportsChannelFeatures`). |
+| `AppPackageTests` | (ajout) Les règles du manifeste se rejouent aussi sur le manifeste réel téléchargé, via `PLANSYNC_ACTUAL_MANIFEST`. Nouvelle règle : `supportsChannelFeatures` vaut exactement `tier1` (Teams l'exige), jamais l'ancienne `supportedChannelTypes`. |
 
 ## Ce que couvrent les tests de P3
 

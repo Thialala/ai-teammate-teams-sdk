@@ -9,7 +9,7 @@ Rôle de ce dossier :
    - un seul droit RSC : `ChannelMessage.Read.Group` de type `Application` ;
    - aucun droit `.All`, d'envoi ou de gestion des membres ;
    - `webApplicationInfo.id` identique à `bots[0].botId` (liaison d'identité) ;
-   - aucune activation dans les canaux privés ou partagés (`supportsChannelFeatures`, `supportedChannelTypes`).
+   - `supportsChannelFeatures` exactement `tier1`, et jamais l'ancienne clé `supportedChannelTypes`. Teams refuse d'installer l'application sans `tier1`. L'exclusion des canaux privés et partagés est assurée par le code (`ScopePolicy`), voir ADR 0008.
 2. **Contrôle d'écart (P4).** Le manifeste réel se télécharge **hors du dépôt**, puis les mêmes tests le vérifient :
 
    ```powershell
@@ -26,7 +26,7 @@ Rôle de ce dossier :
    Les commandes :
    - `teams app update <appId> --scopes team --web-app-info-id <botId> --web-app-info-resource api://botid-<botId>` (plus le nom long et les descriptions de la référence)
    - `teams app rsc set <appId> --permissions ChannelMessage.Read.Group`
-   - `teams app manifest update <appId> --remove supportsChannelFeatures --dry-run`, puis sans `--dry-run`. La CLI ajoute `"tier1"` par défaut, ce qui ouvre l'application aux canaux privés et partagés. Avec `--json`, l'application réelle exige aussi `--yes`.
+   - **Ne pas retirer `supportsChannelFeatures: "tier1"`**, même si la CLI l'ajoute d'office. Sans cette clé, Teams refuse d'installer l'application, dès l'ouverture du lien (constaté le 13/12/2026). Pour l'ajouter : `teams app manifest update <appId> --set-json 'supportsChannelFeatures="tier1"' --dry-run`, puis la même commande avec `--json --yes` (avec `--json`, l'application réelle exige `--yes`).
    - vérification : `teams app rsc list <appId>`, puis `teams app package download <appId> -o <fichier .zip hors dépôt>` (`-o` attend un **fichier**, pas un dossier)
 3. **Icônes (P4).** On vérifie celles du package téléchargé : `color.png` en 192×192 et `outline.png` en 32×32 (constaté le 13/12/2026).
 
