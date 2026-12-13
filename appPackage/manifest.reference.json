@@ -33,7 +33,7 @@
   "validDomains": [],
   "webApplicationInfo": {
     "id": "{{BOT_ID}}",
-    "resource": "https://RscBasedStoreApp"
+    "resource": "api://botid-{{BOT_ID}}"
   },
   "authorization": {
     "permissions": {

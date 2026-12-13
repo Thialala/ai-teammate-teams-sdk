@@ -8,7 +8,8 @@ Rôle de ce dossier :
    - portée `team` uniquement (pas de chat, pas de Copilot personnel) ;
    - un seul droit RSC : `ChannelMessage.Read.Group` de type `Application` ;
    - aucun droit `.All`, d'envoi ou de gestion des membres ;
-   - `webApplicationInfo.id` identique à `bots[0].botId` (liaison d'identité).
+   - `webApplicationInfo.id` identique à `bots[0].botId` (liaison d'identité) ;
+   - aucune activation dans les canaux privés ou partagés (`supportsChannelFeatures`, `supportedChannelTypes`).
 2. **Contrôle d'écart (P4).** Le manifeste réel se télécharge **hors du dépôt**, puis les mêmes tests le vérifient :
 
    ```powershell
@@ -17,10 +18,16 @@ Rôle de ce dossier :
    dotnet test PlanSync.slnx --filter "FullyQualifiedName~AppPackageTests"
    ```
 
-   Commandes de mise à niveau (CLI 3.1.0, chacune soumise à votre accord). `teams app update` n'a pas de `--dry-run`.
-   - `teams app update <appId> --scopes team --version 1.0.1 --web-app-info-id <botId> --web-app-info-resource https://RscBasedStoreApp`
+   Commandes de mise à niveau (CLI 3.1.0, chacune soumise à votre accord). Pièges constatés :
+   - `teams app update` n'a pas de `--dry-run` ;
+   - son option `--version` est interceptée par l'option globale de la CLI (elle affiche `3.1.0` et ne fait rien). Inutile de toute façon : chaque modification **incrémente la version d'elle-même** ;
+   - la CLI exige une ressource `webApplicationInfo` en `api://…`. La documentation RSC précise que cette valeur est optionnelle et **n'accorde pas** l'accès : seul `webApplicationInfo.id` compte.
+
+   Les commandes :
+   - `teams app update <appId> --scopes team --web-app-info-id <botId> --web-app-info-resource api://botid-<botId>` (plus le nom long et les descriptions de la référence)
    - `teams app rsc set <appId> --permissions ChannelMessage.Read.Group`
-   - vérification : `teams app rsc list <appId>`, puis `teams app package download <appId> -o <dossier hors dépôt>`
-3. **Icônes (P4).** On vérifie celles du package téléchargé : `color.png` en 192×192 et `outline.png` en 32×32.
+   - `teams app manifest update <appId> --remove supportsChannelFeatures --dry-run`, puis sans `--dry-run`. La CLI ajoute `"tier1"` par défaut, ce qui ouvre l'application aux canaux privés et partagés. Avec `--json`, l'application réelle exige aussi `--yes`.
+   - vérification : `teams app rsc list <appId>`, puis `teams app package download <appId> -o <fichier .zip hors dépôt>` (`-o` attend un **fichier**, pas un dossier)
+3. **Icônes (P4).** On vérifie celles du package téléchargé : `color.png` en 192×192 et `outline.png` en 32×32 (constaté le 13/12/2026).
 
 Les valeurs `{{APP_ID}}` et `{{BOT_ID}}` sont des **marqueurs**. L'inscription réelle a été créée en P3 (ADR 0007), mais ses identifiants ne sont pas stockés ici.

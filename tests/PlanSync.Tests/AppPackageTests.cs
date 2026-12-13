@@ -65,6 +65,18 @@ public class AppPackageTests
 
     [Theory]
     [MemberData(nameof(Manifests))]
+    public void The_app_is_not_enabled_in_private_or_shared_channels(string path)
+    {
+        // The pilot excludes private and shared channels (guide §4). Manifest v1.25+ enables them with
+        // "supportsChannelFeatures": "tier1"; older manifests with "supportedChannelTypes".
+        using JsonDocument manifest = Load(path);
+
+        Assert.False(manifest.RootElement.TryGetProperty("supportsChannelFeatures", out _));
+        Assert.False(manifest.RootElement.TryGetProperty("supportedChannelTypes", out _));
+    }
+
+    [Theory]
+    [MemberData(nameof(Manifests))]
     public void Entra_identity_is_bound_to_the_bot(string path)
     {
         using JsonDocument manifest = Load(path);

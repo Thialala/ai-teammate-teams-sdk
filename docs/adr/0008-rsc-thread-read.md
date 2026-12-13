@@ -72,7 +72,9 @@ P4 ne fait encore **aucune analyse** : il ne prouve que l'accès.
    - Codes de sortie : 0 = fil complet, 4 = non lu, 3 = usage ou configuration.
 
 8. **Le manifeste vit côté Teams.**
-   - La CLI 3.1.0 le modifie (`teams app update --scopes team --web-app-info-id … --web-app-info-resource …`, `teams app rsc set`) et le télécharge (`teams app manifest download`, `teams app package download`).
+   - La CLI 3.1.0 le modifie (`teams app update --scopes team --web-app-info-id … --web-app-info-resource api://botid-…`, `teams app rsc set`, `teams app manifest update --remove …`) et le télécharge (`teams app manifest download`, `teams app package download`). Les pièges constatés sont dans `appPackage/README.md`.
+   - `webApplicationInfo.resource` passe de `https://RscBasedStoreApp` (exemple de la documentation) à `api://botid-<botId>`, seule forme acceptée par la CLI. La documentation RSC précise que cette valeur est optionnelle et n'accorde aucun accès.
+   - La CLI ajoute par défaut `"supportsChannelFeatures": "tier1"`, qui ouvre l'application aux canaux **privés et partagés**. Le pilote les exclut : une règle de test l'interdit et la clé est retirée du manifeste réel.
    - `AppPackageTests` rejoue les règles du pilote sur le manifeste **réellement téléchargé** quand `PLANSYNC_ACTUAL_MANIFEST` désigne le fichier, gardé hors du dépôt.
 
 ## Principaux réels (prompt, item 5)
@@ -90,8 +92,17 @@ Règles qui en découlent :
 - Un clic sur une carte (`Action.Execute`) apporte l'identité de la **personne** qui clique, pas un jeton Graph.
 - La session `teams login` du développeur n'est jamais une dépendance d'exécution.
 
+## Preuves obtenues sur le tenant de test
+
+| Étape | Résultat |
+|---|---|
+| 1. Manifeste de départ (téléchargé hors dépôt) | Version 1.0.0, portées `personal`, `team`, `groupChat`, aucun `webApplicationInfo`, aucune RSC, `supportsChannelFeatures: tier1`. |
+| 1. Mise à niveau par la CLI (13/12/2026) | `app update` (portée `team`, `webApplicationInfo`, nom long, descriptions), `app rsc set`, puis `manifest update --remove supportsChannelFeatures` (après un `--dry-run` qui ne montrait que ce retrait). Version finale **1.0.3**, incrémentée par la CLI à chaque modification. |
+| 1. Vérification du manifeste réel | `AppPackageTests` sur le manifeste téléchargé : **6/6**. Portée `team` seule, un droit RSC unique `ChannelMessage.Read.Group` (`Application`), `webApplicationInfo.id` = `botId`, pas de canaux privés ou partagés, aucun droit `.All`, d'envoi ou de membres. Package : `color.png` 192×192, `outline.png` 32×32, manifeste du ZIP identique au manifeste téléchargé. |
+
 ## Ce qui n'est PAS prouvé (à ce stade)
-- Tout ce qui touche le tenant en P4 : manifeste mis à niveau, consentement RSC, réception passive, lecture réelle, refus réels.
+- La mise à niveau dans l'équipe et le **consentement** du propriétaire (la CLI indique `needsReinstall`).
+- La réception passive, la lecture réelle et les refus réels.
 - **Invités B2B** : dans Graph, un invité du tenant hôte peut apparaître comme `aadUser` du même tenant. Côté Activity, `userRole = guest` le repère. L'équipe de test n'a pas d'invité.
 - **Canaux privés ou partagés** : détectés par `channelData.channel.type`. Si Teams omet ce champ, le canal est traité comme standard, mais il ne passerait de toute façon pas la liste autorisée.
 - **API protégées Teams** : la documentation n'exige pas de formulaire pour une lecture RSC d'un fil ; à confirmer par la lecture réelle.

@@ -56,7 +56,7 @@ Règles de dépendance (vérifiées par `ArchitectureTests`) : un module n'utili
 ## Commandes
 
 ```powershell
-# Compiler et lancer tous les tests (hors ligne, aucun cloud) : 311 tests
+# Compiler et lancer tous les tests (hors ligne, aucun cloud) : 312 tests
 dotnet test PlanSync.slnx
 
 # Seulement les 27 cas de recette hors ligne
@@ -98,7 +98,7 @@ Ne les lancez que sur accord, avec les identifiants dans `dotnet user-secrets` (
 | `ContextTests` | (ajout) Tenant et équipe comparés sans tenir compte de la casse, canal exact. |
 | `HostSafetyTests`, `TeamsDeliveryTests` | (ajouts) Vérification RSC désactivée et aucune liste autorisée par défaut ; seul `PlanSync-RscCheck` l'active. |
 | `SdkSurfaceTests` | (ajout) Le fournisseur de jeton du SDK est bien résolu tel que l'hôte le résout (service à clé `"AzureAd"`). |
-| `AppPackageTests` | (ajout) Les règles du manifeste se rejouent aussi sur le manifeste réel téléchargé, via `PLANSYNC_ACTUAL_MANIFEST`. |
+| `AppPackageTests` | (ajout) Les règles du manifeste se rejouent aussi sur le manifeste réel téléchargé, via `PLANSYNC_ACTUAL_MANIFEST`. Nouvelle règle : ni canal privé ni partagé (`supportsChannelFeatures`). |
 
 ## Ce que couvrent les tests de P3
 
