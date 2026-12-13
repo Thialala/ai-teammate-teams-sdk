@@ -19,6 +19,19 @@ namespace PlanSync.TeamsSdkHost;
 /// </summary>
 internal static class SocketHost
 {
+    /// <summary>
+    /// The Teams SDK registration of this host, shared with <c>graph-check</c> so both get the same identity and token
+    /// provider. Socket Mode matters even for a command that never connects: without it the SDK expects an ASP.NET Core
+    /// web host (routing), and the host fails its dependency validation in Development.
+    /// </summary>
+    public static void AddSocketTeams(IServiceCollection services)
+        => services.AddTeamsBotApplication(teams =>
+        {
+            teams.UseSocketMode();
+            // Replies go in the thread of the user's message, without an unnecessary quote.
+            teams.ReplyMode = ReplyMode.Thread;
+        });
+
     public static async Task<int> RunAsync(string[] args, PlanSyncOptions options)
     {
         // Socket Mode must run on a generic host without a web server.
@@ -29,12 +42,7 @@ internal static class SocketHost
         });
 
         builder.Services.AddSingleton(options);
-        builder.Services.AddTeamsBotApplication(teams =>
-        {
-            teams.UseSocketMode();
-            // Replies go in the thread of the user's message, without an unnecessary quote.
-            teams.ReplyMode = ReplyMode.Thread;
-        });
+        AddSocketTeams(builder.Services);
 
         using IHost host = builder.Build();
 

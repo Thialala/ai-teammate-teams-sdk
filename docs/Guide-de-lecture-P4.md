@@ -1,16 +1,16 @@
 # Guide de lecture — ce qui a été construit en P4
 
-*Version du 13/12/2026. Ce guide décrit ce qui existe dans le dépôt après la **préparation locale** de P4 (lecture RSC d'un fil). Lisez d'abord [`Guide-de-lecture-P3.md`](./Guide-de-lecture-P3.md) (connexion Teams). Décisions et principaux : [`adr/0008-rsc-thread-read.md`](./adr/0008-rsc-thread-read.md).*
+*Version du 13/12/2026. Ce guide décrit ce qui existe dans le dépôt après P4 (lecture RSC d'un fil), y compris les preuves obtenues sur le tenant de test. Lisez d'abord [`Guide-de-lecture-P3.md`](./Guide-de-lecture-P3.md) (connexion Teams). Décisions, principaux et preuves : [`adr/0008-rsc-thread-read.md`](./adr/0008-rsc-thread-read.md).*
 
 ## 1. Où on en est, honnêtement
 
-| Fait (local, testé) | Pas encore fait (tenant, chaque étape sur votre accord) |
+| Prouvé sur le tenant de test | Pas encore prouvé |
 |---|---|
-| Lecture d'une `Activity` Teams en contexte de confiance : tenant, équipe (GUID), canal, racine du fil | ~~Manifeste mis à niveau~~ ✅ **fait** : version 1.0.4, portée `team`, RSC `ChannelMessage.Read.Group`, `webApplicationInfo`, `supportsChannelFeatures: tier1` exigé par Teams (ADR 0008, « Preuves ») |
-| Liste autorisée appliquée **avant** tout appel Graph (tests : 0 requête hors liste) | Consentement du propriétaire de l'équipe |
-| Lecteur Graph : racine puis réponses, budget de pages, `Retry-After`, jeton jamais hors de Graph | Réception passive comptée en vrai |
-| Raisons d'échec sans contenu (`Forbidden`, `NotFound`, `Throttled`…) | Lecture réelle racine + réponses ; refus réels (équipe non consentie, autre identité, autre canal) |
-| Commande `graph-check` et profil `PlanSync-RscCheck` | |
+| Manifeste réel v1.0.4 conforme : portée `team`, un seul droit RSC `ChannelMessage.Read.Group`, `webApplicationInfo.id` = bot, `supportsChannelFeatures: tier1` (exigé par Teams) | Refus de Graph pour une **équipe sans consentement** (4b) |
+| **Réception passive** : un message sans mention est livré et seulement compté (`passive=1`) | Refus de Graph pour une **autre identité** (4c) |
+| **Lecture de la racine** (`read=1`) puis **des réponses** (`read=3, usable=2`, la réponse du bot est exclue) après une @mention | Le dialogue de consentement du propriétaire (Teams ne l'a pas affiché ; le consentement est pourtant effectif) |
+| **Refus hors liste** : @mention dans un autre canal → `OutOfScope (WrongChannel)`, aucune réponse | |
+| `graph-check` : `root=read replies=3 complete=True`, en 2 requêtes | |
 | 312 tests, dont 41 dans `RscReadTests` | |
 
 P4 **n'analyse rien** : la réponse dans le fil ne contient que des comptes.

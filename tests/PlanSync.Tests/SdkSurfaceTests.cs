@@ -118,10 +118,16 @@ public class SdkSurfaceTests
     }
 
     [Fact]
-    public void The_sdk_registers_the_token_provider_we_use_for_graph_app_tokens()
+    public void The_host_registration_builds_like_in_development_and_resolves_the_graph_token_provider()
     {
-        // P4 reads Graph with the bot's own identity through this provider. Building the host contacts nothing.
-        HostApplicationBuilder builder = Host.CreateEmptyApplicationBuilder(new HostApplicationBuilderSettings());
+        // Built exactly like SocketHost and graph-check: default host, Development environment, so .NET validates every
+        // registration at Build(). A registration that needs an ASP.NET Core web host fails here. Building contacts nothing.
+        HostApplicationBuilder builder = Host.CreateApplicationBuilder(new HostApplicationBuilderSettings
+        {
+            Args = [],
+            EnvironmentName = Environments.Development,
+            ContentRootPath = AppContext.BaseDirectory,
+        });
         builder.Configuration.AddInMemoryCollection(new Dictionary<string, string?>
         {
             ["AzureAd:Instance"] = "https://login.microsoftonline.com/",
@@ -130,11 +136,10 @@ public class SdkSurfaceTests
             ["AzureAd:ClientCredentials:0:SourceType"] = "ClientSecret",
             ["AzureAd:ClientCredentials:0:ClientSecret"] = "not-a-real-secret",
         });
-        builder.Services.AddLogging();
-        builder.Services.AddTeamsBotApplication(_ => { });
+        SocketHost.AddSocketTeams(builder.Services);
         using IHost host = builder.Build();
 
-        // The very resolution the host and graph-check use (a keyed service): it must not throw.
+        // The SDK registers its token provider as a KEYED service: resolve it the way the host and graph-check do.
         Assert.NotNull(BotGraphTokenSource.FromServices(host.Services, "00000000-0000-0000-0000-000000000001"));
         Assert.Null(host.Services.GetService<BotTokenProvider>());
         AssertMethod(typeof(BotTokenProvider), "GetAppTokenAsync", "String", "String", "CancellationToken");

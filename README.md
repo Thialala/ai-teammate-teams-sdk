@@ -14,7 +14,7 @@ Application « coéquipier » pour Microsoft Teams, en **C# / .NET 10**. Dans un
 | P1 | Solution .NET, tests, fichiers de référence locaux | ✅ terminé (voir `docs/adr/`) |
 | P2 | Cœur métier hors Teams : lecture/écriture Word, fenêtre de fil, extraction, comparaison, approbation, 27 cas hors ligne | ✅ terminé (ADR 0006) |
 | P3 | Connexion Teams en Socket Mode, sonde de connectivité, échec d'authentification journalisé sans contenu | ✅ terminé : réponse visible dans un fil Teams, y compris après redémarrage ; échec d'authentification propre (ADR 0007) |
-| **P4** | **RSC : liste autorisée avant Graph, réception passive comptée, lecture racine + réponses, refus hors consentement** | 🔶 **préparation locale terminée** (code, tests, configuration) ; preuves sur le tenant à faire, étape par étape sur accord (ADR 0008) |
+| **P4** | **RSC : liste autorisée avant Graph, réception passive comptée, lecture racine + réponses, refus hors consentement** | ✅ **terminé avec deux réserves** : réception passive, lecture de la racine et des réponses, et refus hors liste prouvés sur le tenant. Les refus côté Graph (équipe sans consentement, autre identité) ne sont pas prouvés (ADR 0008). |
 | P5 → P10 | Fils, progression, approbation, mode passif, exploitation | à faire, une phase à la fois sur accord |
 
 Aucun appel cloud n'est fait par défaut : l'application démarre en `Transport=Disabled`, ne se connecte à rien, n'écrit rien. **Le cœur métier existe et est testé, mais l'hôte ne le branche pas encore sur Teams** (P5 → P6). Deux profils se connectent à Teams, chacun pour une seule vérification :

@@ -31,8 +31,8 @@ internal static class GraphReadCheckCommand
             ContentRootPath = AppContext.BaseDirectory,
         });
 
-        // Registers the SDK's token provider with the AzureAd settings; nothing connects, the host is never started.
-        builder.Services.AddTeamsBotApplication(_ => { });
+        // Same Teams registration as the socket host (identity, token provider); nothing connects, the host is never started.
+        SocketHost.AddSocketTeams(builder.Services);
         using IHost host = builder.Build();
 
         string[] missing = [.. SocketCredentialsCheck.MissingKeys(builder.Configuration)];

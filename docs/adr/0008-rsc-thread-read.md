@@ -1,6 +1,8 @@
 # ADR 0008 — Lecture RSC d'un fil, liste autorisée et identités (P4)
 
-**Statut :** accepté pour la **préparation locale** (code, tests, configuration). Les preuves sur le tenant (mise à niveau du manifeste, consentement du propriétaire, lectures, refus) se font étape par étape, chacune sur votre accord ; elles seront ajoutées en bas de ce document.
+**Statut :** accepté. **Critère de P4 atteint sur le tenant de test, avec deux réserves** :
+- prouvés : réception passive, lecture de la racine et des réponses, refus hors liste ;
+- non prouvés : les refus côté Graph pour une équipe sans consentement et pour une autre identité (voir en bas).
 
 ## Contexte
 Critère de P4 (guide, tableau des phases) : *réception passive, lecture du fil, refus hors consentement et hors liste*. Le prompt (P3–P5, items 3 à 5) ajoute :
@@ -105,10 +107,22 @@ Règles qui en découlent :
 | 1. Vérification du manifeste réel | `AppPackageTests` sur le manifeste téléchargé : **6/6**. Portée `team` seule, un droit RSC unique `ChannelMessage.Read.Group` (`Application`), `webApplicationInfo.id` = `botId`, aucun droit `.All`, d'envoi ou de membres. Package : `color.png` 192×192, `outline.png` 32×32, manifeste du ZIP identique au manifeste téléchargé. |
 | 2. Mise à niveau dans l'équipe | Pas de bouton « Mettre à jour » (`needsReinstall`). Après désinstallation, la réinstallation par lien échoue **dès l'ouverture**, avec le message *« Update your manifest to include supportsChannelFeatures=tier1 to enable support for your app across all channel types »*. |
 | 2. Correction | `manifest update --set-json supportsChannelFeatures="tier1"` (après un `--dry-run` qui ne montrait que cet ajout) : version **1.0.4**. Règles rejouées sur le manifeste réel : **6/6**. |
+| 2. Réinstallation | Réussie par le lien d'installation. **Aucune demande de droit affichée** par Teams. Le consentement est pourtant effectif : voir la ligne suivante (livraison passive) et les lectures Graph. |
+| 3. `PlanSync-RscCheck` (13/12/2026), message **sans** mention dans le canal pilote | `PassiveCounted (InScope)`, `passive=1` : aucune réponse, aucun appel Graph. Teams ne livre ce message que si l'application a la RSC : **livraison passive prouvée**. |
+| 3. @mention dans un **nouveau message racine** du canal pilote | `ThreadRead (read=1, usable=1)` : la **racine** est lue par Graph avec le jeton application du bot. Réponse dans le fil avec les comptes. |
+| 3. @mention dans une **réponse** du même fil | `ThreadRead (read=3, usable=2)` : racine, réponse de PlanSync et réponse de l'utilisateur. Les **réponses** sont lues, et celle du bot est exclue de la fenêtre exploitable. |
+| 3. @mention dans un **autre canal standard** de l'équipe | `OutOfScope (WrongChannel)` : aucune réponse. Le chemin de code s'arrête avant le lecteur Graph (0 requête prouvée par `RscReadTests`). |
+| 3. Contenu des journaux | Codes, compteurs et identifiant d'activité des mentions seulement : ni texte, ni auteur, ni jeton. |
+| 4a. `graph-check` sur le fil pilote, identité du bot | `root=read replies=3 complete=True issue=none graphRequests=2`, code 0 : la racine et les réponses sont lues **séparément** (une requête chacune). |
+| 4a. Bug trouvé en route | `graph-check` plantait à la construction de l'hôte, sans aucun appel réseau. En `Development`, .NET valide toutes les dépendances, et `AddTeamsBotApplication` **sans** `UseSocketMode()` exige un hôte web ASP.NET Core (routage). Correction : `SocketHost.AddSocketTeams` est partagé par l'hôte et `graph-check`. `SdkSurfaceTests` construit désormais l'hôte comme en vrai ; ce test échoue si on retire `UseSocketMode()`. |
 
 ## Ce qui n'est PAS prouvé (à ce stade)
-- La mise à niveau dans l'équipe et le **consentement** du propriétaire (la CLI indique `needsReinstall`).
-- La réception passive, la lecture réelle et les refus réels.
+- Les refus **côté Graph**. Ces deux étapes ont été sautées, faute d'équipe sans PlanSync ou d'autre identité disponible, et `graph-check` est prêt pour les deux (guide P4, §6) :
+  - **4b**, une équipe sans consentement : `Forbidden` attendu ;
+  - **4c**, une autre identité : `Forbidden` attendu.
+
+  Le refus **hors liste** (autre canal), lui, est prouvé en réel.
+- **Pas de dialogue de consentement affiché** à la réinstallation. Le consentement est effectif, puisque la livraison passive et les lectures fonctionnent, mais le parcours de consentement du propriétaire n'a pas été observé.
 - **Invités B2B** : dans Graph, un invité du tenant hôte peut apparaître comme `aadUser` du même tenant. Côté Activity, `userRole = guest` le repère. L'équipe de test n'a pas d'invité.
 - **Canaux privés ou partagés** : détectés par `channelData.channel.type`. Si Teams omet ce champ, le canal est traité comme standard, mais il ne passerait de toute façon pas la liste autorisée.
 - **API protégées Teams** : la documentation n'exige pas de formulaire pour une lecture RSC d'un fil ; à confirmer par la lecture réelle.
