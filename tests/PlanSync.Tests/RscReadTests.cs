@@ -314,14 +314,38 @@ public class RscReadTests
     public void A_deleted_message_keeps_no_text_and_an_edit_changes_the_revision()
     {
         ThreadMessage deleted = Map(GraphMessage("m1", "<p>gone</p>", 3, deleted: true));
-        ThreadMessage original = Map(new { id = "m2", etag = "1", messageType = "message", createdDateTime = "2025-11-01T11:00:00Z", lastModifiedDateTime = "2025-11-01T11:00:00Z" });
-        ThreadMessage edited = Map(new { id = "m2", etag = "2", messageType = "message", createdDateTime = "2025-11-01T11:00:00Z", lastModifiedDateTime = "2025-11-01T11:05:00Z" });
+        ThreadMessage original = Map(Revisioned("1", "2025-11-01T11:00:00Z", lastEdited: null, "<p>Beta on November 10.</p>"));
+        ThreadMessage edited = Map(Revisioned("2", "2025-11-01T11:05:00Z", lastEdited: "2025-11-01T11:05:00Z", "<p>Beta on November 12.</p>"));
+        ThreadMessage editedWithoutFlag = Map(Revisioned("2", "2025-11-01T11:05:00Z", lastEdited: null, "<p>Beta on November 12.</p>"));
 
         Assert.True(deleted.IsDeleted);
         Assert.Equal(string.Empty, deleted.Text);
         Assert.NotEqual(original.Revision, edited.Revision);
+        Assert.NotEqual(original.Revision, editedWithoutFlag.Revision); // the words changed: that is enough
         Assert.Equal(new DateTimeOffset(2025, 11, 1, 11, 0, 0, TimeSpan.Zero), original.CreatedAt);
     }
+
+    [Fact]
+    public void A_reaction_or_a_progress_plan_attached_by_teams_is_not_an_edit()
+    {
+        // Seen on the tenant in P7: when Teams attaches the progress plan to the mention, the etag and lastModifiedDateTime of
+        // that message change, its text and lastEditedDateTime do not. Graph does the same for a reaction.
+        ThreadMessage before = Map(Revisioned("1", "2025-11-01T11:00:00Z", lastEdited: null, "<p>Beta on November 10.</p>"));
+        ThreadMessage after = Map(Revisioned("7", "2025-11-01T11:00:09Z", lastEdited: null, "<p>Beta on November 10.</p>"));
+
+        Assert.Equal(before.Revision, after.Revision);
+    }
+
+    private static object Revisioned(string etag, string lastModified, string? lastEdited, string html) => new
+    {
+        id = "m2",
+        etag,
+        messageType = "message",
+        createdDateTime = "2025-11-01T11:00:00Z",
+        lastModifiedDateTime = lastModified,
+        lastEditedDateTime = lastEdited,
+        body = new { contentType = "html", content = html },
+    };
 
     // ---- The P4 check: allow-list first, mention-only, counts only ---------------------------------
 

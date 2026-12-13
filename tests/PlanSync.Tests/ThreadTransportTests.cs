@@ -56,6 +56,29 @@ public class ThreadTransportTests
         Assert.Empty(sender.Calls);
     }
 
+    // ---- Text as Teams shows it ---------------------------------------------------------------------
+
+    [Fact]
+    public void Each_line_of_an_answer_is_its_own_paragraph_in_teams()
+    {
+        // Teams' default format shows "November 10 Pilot regions: 3 → 2" on one line (seen in P7): paragraphs are needed.
+        ReplyPayload answer = new("I found two differences.\nBeta launch: November 3 → November 10\n\nSteps:\n✓ Checked the launch plan");
+
+        Assert.Equal(
+            "I found two differences\\.\n\nBeta launch\\: November 3 → November 10\n\nSteps\\:\n\n✓ Checked the launch plan",
+            answer.ForTeams);
+    }
+
+    [Fact]
+    public void A_value_from_the_conversation_never_becomes_a_link_html_or_math_in_teams()
+    {
+        ReplyPayload answer = new("Owner: [Sam](https://evil.example) <img src=x> $x$ **bold**");
+
+        Assert.Equal(
+            "Owner\\: \\[Sam\\]\\(https\\:\\/\\/evil\\.example\\) \\<img src\\=x\\> \\$x\\$ \\*\\*bold\\*\\*",
+            answer.ForTeams);
+    }
+
     // ---- Delayed transport --------------------------------------------------------------------------
 
     [Fact]

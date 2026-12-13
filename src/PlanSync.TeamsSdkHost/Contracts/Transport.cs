@@ -1,9 +1,37 @@
 using System.Collections.Immutable;
+using System.Text;
 
 namespace PlanSync.Contracts;
 
 /// <summary>What the agent says in a thread: always text, optionally an Adaptive Card (as JSON).</summary>
-public sealed record ReplyPayload(string Text, string? AdaptiveCardJson = null);
+/// <param name="Text">Plain lines separated by '\n'. This is the form tests and the rest of the app read.</param>
+public sealed record ReplyPayload(string Text, string? AdaptiveCardJson = null)
+{
+    /// <summary>
+    /// The text as Teams must receive it, to be sent with <c>textFormat = extendedmarkdown</c>. Only the Teams adapters use it.
+    ///   - Each non-empty line becomes its own paragraph. In Teams' default format a line break is only a space
+    ///     (seen on the tenant in P7: "November 10 Pilot regions" on one line).
+    ///   - Every ASCII punctuation character is escaped with a backslash (CommonMark). The values come from a conversation
+    ///     and from the plan, so none of them may turn into formatting, a link, math or HTML in the agent's answer.
+    /// </summary>
+    public string ForTeams => string.Join("\n\n", Text.Split('\n').Select(line => line.Trim()).Where(line => line.Length > 0).Select(EscapeMarkdown));
+
+    private static string EscapeMarkdown(string line)
+    {
+        StringBuilder escaped = new(line.Length + 8);
+        foreach (char c in line)
+        {
+            if (char.IsAscii(c) && (char.IsPunctuation(c) || char.IsSymbol(c)))
+            {
+                escaped.Append('\\');
+            }
+
+            escaped.Append(c);
+        }
+
+        return escaped.ToString();
+    }
+}
 
 /// <summary>
 /// Posts replies INSIDE a thread (always at level L2 under the root). The server decides the address, never the model.

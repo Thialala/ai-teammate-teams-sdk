@@ -83,7 +83,8 @@ public sealed class SdkProgressPlan : IProgressPlan
         }
 
         SendActivityResponse? response = null;
-        await GuardAsync(async () => response = await plan.CompleteAsync(finalAnswer.Text, ct));
+        MessageActivityInput answer = new MessageActivityInput().WithText(finalAnswer.ForTeams, TextFormats.ExtendedMarkdown);
+        await GuardAsync(async () => response = await plan.CompleteAsync(answer, ct));
         return string.IsNullOrEmpty(response?.Id)
             ? throw new InvalidOperationException("Teams accepted the answer but returned no message ID: its place cannot be verified.")
             : response.Id;

@@ -1,6 +1,6 @@
 # ADR 0011 — Étapes de progression sur une mention (P7)
 
-**Statut :** accepté. **Prouvé hors ligne** (408 tests, dont les tests de mutation décrits plus bas). **Preuve réelle sur le tenant : à faire**, sur votre accord, avec les profils décrits dans « Preuve réelle prévue ».
+**Statut :** accepté. **Prouvé hors ligne** (411 tests, dont les tests de mutation décrits plus bas) **et sur le tenant les 13 et 14/12/2026** : indicateur sous la mention, trois étapes, réponse dans le fil avec « Completed steps » ; disparition silencieuse sans différence ; Stop respecté (`409 PlanConflict`, rien publié) ; repli en un seul message. La preuve a révélé deux défauts, corrigés (décisions 10 et 11). Voir « Preuve réelle ».
 
 ## Contexte
 Critère de P7 (guide, tableau des phases) : *`IProgressPlan` sur le flux P6. Gate : indicateur, trois étapes, « Completed steps » ; Stop respecté ; repli carte démontré.*
@@ -88,6 +88,8 @@ Vérifié par le test `An_answer_that_fails_with_the_plan_is_never_posted_anothe
 
 Selon la documentation, un plan démarré par un handler reste « réactif » même si le travail continue en arrière-plan : c'est notre cas (la file du fil, P5).
 
+Attention, ce choix ne vaut que pour un **canal**. Depuis le SDK 2.3.0, la documentation précise qu'un plan reconstruit sans `ReplyChain` publie sa réponse au **niveau principal** d'une conversation privée (chat), même si la mention était dans un fil. Dans un canal, la route de la conversation contient déjà le fil (`…;messageid=<racine>`) : la réponse arrive dans le fil, ce que la preuve réelle a confirmé. PlanSync n'opère que dans un canal (liste autorisée), donc ce cas ne se présente pas.
+
 ### 8. Indicateur seulement sur une mention
 Une mention est une demande explicite : les étapes peuvent apparaître tout de suite. Sans mention (mode passif, P9), rien ne doit devenir visible avant qu'un contrôle silencieux ait trouvé une vraie différence. P7 ne crée donc **aucun** plan sans mention (`DecisionProgress.NotRequested`). En P9, le mode passif fera le contrôle en silence, puis une revérification **avec** les étapes.
 
@@ -95,6 +97,24 @@ Conséquence assumée pour le fil B (rien à proposer) : **avec** une mention, l
 
 ### 9. API expérimentale confinée à un fichier
 `Progress/SdkProgressPlan.cs` est le seul fichier du module avec `#pragma warning disable ExperimentalTeamsPlan` (liste complète dans l'ADR 0002). `DecisionProgress` et le flux ne voient que `IProgressPlan` (Contracts) et se testent sans SDK (`RecordingProgressPlan`).
+
+### 10. La révision d'un message ne reflète que ses mots (correctif trouvé par la preuve réelle)
+**Constat sur le tenant.** Premier essai du fil A : l'indicateur est apparu puis a disparu sans réponse, `Abstain (ThreadChangedBeforePublishing)`. Un diagnostic temporaire, sans contenu et non versionné, a montré sur deux essais que **seul le message de la mention** avait changé entre la première lecture du fil et la relecture d'avant la réponse : `etag` et `lastModifiedDateTime` modifiés ; `lastEditedDateTime` vide avant et après ; texte identique. Autrement dit, Teams modifie le message quand il lui attache le plan.
+
+**Cause.** `GraphMessageMapper` calculait la révision à partir d'`etag` et de `lastModifiedDateTime`. Or, selon la [documentation Graph](https://learn.microsoft.com/en-us/graph/api/resources/chatmessage?view=graph-rest-1.0), `lastModifiedDateTime` change aussi « when a reaction is added or removed », alors que `lastEditedDateTime` ne change qu'avec une modification (la mention « Modifié » dans Teams). Le contrat (`ThreadMessage.Revision` : « change quand le message est modifié ») était donc mal implémenté depuis P4. Ce défaut aurait aussi touché P8 : un simple 👍 sur un message de décision aurait invalidé la proposition au moment de l'approbation.
+
+**Décision.** Révision = `lastEditedDateTime` (ou `not-edited`) + empreinte SHA-256 du texte (16 caractères hexadécimaux). Une modification la change, et un changement de texte aussi, même sans `lastEditedDateTime`. Une réaction ou un plan attaché ne la change pas. Tests : `A_reaction_or_a_progress_plan_attached_by_teams_is_not_an_edit` et `A_deleted_message_keeps_no_text_and_an_edit_changes_the_revision` (`RscReadTests`).
+
+### 11. La réponse est envoyée en Markdown étendu, chaque ligne en paragraphe, tout échappé (correctif trouvé par la preuve réelle)
+**Constat sur le tenant.** La réponse s'affichait sur une seule ligne (« … November 10 Pilot regions: 3 → 2 »), et la liste « Steps: ✓ … » du repli aussi. Ce défaut existait déjà en P5 et P6 sans avoir été remarqué. Un premier correctif (`\n\n` entre les lignes, sans format) n'a rien changé.
+
+**Cause.** Sans `textFormat`, Teams utilise son format par défaut ([documentation](https://learn.microsoft.com/en-us/microsoftteams/platform/bots/how-to/format-your-bot-messages)), un sous-ensemble de Markdown **et de HTML** (`<a href>`, `<img>`, `[texte](url)`) qui ne connaît pas les paragraphes. Les valeurs affichées viennent du fil et du plan : dans ce format, une valeur fabriquée aurait pu devenir un lien ou une image dans la réponse de PlanSync.
+
+**Décision.** Les deux adaptateurs Teams envoient un `MessageActivityInput` avec `TextFormats.ExtendedMarkdown` (format recommandé, sans HTML arbitraire) :
+- `SdkThreadReplyTransport` par `TeamsBotApplication.ReplyAsync(…, TeamsActivityInput, …)` ;
+- `SdkProgressPlan` par `Plan.CompleteAsync(MessageActivityInput)`.
+
+Le texte vient de `ReplyPayload.ForTeams` (Contracts, car Teams et Progress ne peuvent pas se partager de code). Chaque ligne non vide devient un paragraphe et **chaque caractère de ponctuation ASCII est échappé** par une barre oblique inverse (CommonMark). Rien ne peut donc devenir mise en forme, lien, formule ou HTML. Vérifié dans Teams sur les deux chemins : lignes séparées, aucune barre oblique visible. Tests : `Each_line_of_an_answer_is_its_own_paragraph_in_teams` et `A_value_from_the_conversation_never_becomes_a_link_html_or_math_in_teams` (`ThreadTransportTests`).
 
 ## Ce que P7 ne couvre pas encore
 - **Carte :** la réponse finale reste du texte. P8 complétera le plan avec la carte (`CompleteAsync(MessageActivityInput)`), ou avec l'annonce puis la carte une seule fois dans le fil si ce n'est pas possible.
@@ -109,12 +129,23 @@ Deux tests de mutation ont été faits à la main, puis le code a été restaur�
 - supprimer `EndWithErrorAsync` dans le `catch` de `HandleAsync` fait échouer `An_unexpected_error_never_leaves_the_indicator_orphaned` ;
 - publier par le transport après un Stop pendant la réponse finale fait échouer `Stop_pressed_at_any_moment_publishes_nothing_and_sends_nothing_more(complete)`.
 
-## Preuve réelle prévue (sur votre accord)
-| Étape | Profil | Message | Attendu dans Teams | Attendu dans le journal |
+## Preuve réelle (faite les 13 et 14/12/2026, étape par étape, sur votre accord)
+Canal pilote, fichier du plan et fils de P6. Chaque fois, l'hôte a été démarré avant le message ; une mention choisie dans la liste : « @PlanSync Ignite please check this thread against the launch plan. ».
+
+| Étape | Profil | Message | Vu dans Teams | Journal |
 |---|---|---|---|---|
-| 1 | `PlanSync-Socket` | fil A avec mention | indicateur sous la mention, trois étapes, réponse dans le fil avec « Completed steps » | `Proposal (Proposed)`, `progress=Completed` |
-| 2 | `PlanSync-Socket` | fil B avec mention | indicateur bref, puis disparition sans message | `Silent (NoDifference)`, `progress=Stopped` |
-| 3 | `PlanSync-LiveModel` | fil A avec mention, Stop pressé pendant les étapes | indicateur arrêté, aucune réponse | `Silent (StoppedByUser)`, `progress=StoppedByUser` |
-| 4 | `PlanSync-ProgressFallback` | fil A avec mention | pas d'indicateur, une seule réponse qui liste les étapes | `Proposal (Proposed)`, `progress=Degraded (NotSupportedException)` |
+| 1, essai 1 | `PlanSync-Socket` | fil A | indicateur, puis disparition **sans réponse** | `Abstain (ThreadChangedBeforePublishing), progress=Stopped`, 8,9 s → décision 10 |
+| 1 | `PlanSync-Socket` (révision corrigée) | fil A | indicateur sous la mention, trois étapes, réponse **dans le fil** avec « Completed steps » (« Raisonnement pendant 6 secondes ») ; lignes fusionnées → décision 11 | `Proposal (Proposed), changes=2, progress=Completed`, 9,8 s |
+| 2 | `PlanSync-Socket` | fil B | indicateur bref, puis disparition sans message | `Silent (NoDifference), progress=Stopped`, 5,6 s |
+| 3, essai 1 | `PlanSync-LiveModel` (`gpt-4.1`) | trois mentions dans deux fils | Stop cliqué, mais **aucun** `409` reçu : le clic est probablement arrivé trop tard. Non concluant. | `NoDifference`, puis `Proposal … progress=Completed`, puis `AlreadyProposed` |
+| 3 | `PlanSync-LiveModel` | fil A, indicateur déplié, **Stop** | indicateur arrêté, aucune réponse | `Silent (StoppedByUser), progress=StoppedByUser`, 8,8 s ; réponse de Teams à la mise à jour suivante : `409`, `{"error":{"code":"PlanConflict","message":"The user stopped this plan. It can no longer be updated or completed."}}` |
+| 4 | `PlanSync-ProgressFallback` | fil A | pas d'indicateur, **une seule** réponse avec « Steps: ✓ … » ; lignes fusionnées → décision 11 | `Proposal (Proposed), changes=2, progress=Degraded (NotSupportedException)`, 7,3 s |
+| 11, vérif. | `PlanSync-Socket` | fil A | trois lignes séparées, « Completed steps », aucune barre oblique visible | `Proposal (Proposed), changes=2, progress=Completed`, 9,7 s |
+| 11, vérif. | `PlanSync-ProgressFallback` | fil A | lignes séparées, « Steps: » puis trois « ✓ … », aucune barre oblique visible | `Proposal (Proposed), changes=2, progress=Degraded (NotSupportedException)`, 5,9 s |
+
+Observations :
+- Le bouton **Stop** n'apparaît qu'une fois l'indicateur déplié (il est replié par défaut). Avec ~8 s de traitement, il faut cliquer vite. Aucune attente artificielle n'a été ajoutée pour faciliter le test.
+- Sur un `409`, le SDK journalise lui-même un avertissement (`Microsoft.Teams.Core.ConversationClient`) avec l'URL complète de l'appel, donc l'identifiant du tenant et celui du canal, ainsi que le corps de la réponse. C'est un journal du SDK, pas de PlanSync, et il ne contient aucun texte de message. À traiter avec les règles de journalisation de P10.
+- Gate « repli carte démontré » : le repli est démontré **dans la réponse texte**. Il sera repris dans la carte en P8.
 
 Retour arrière : `PlanSync__NativeProgressEnabled=false` (ou le profil `PlanSync-ProgressFallback`) supprime tout appel à l'API expérimentale sans autre changement.

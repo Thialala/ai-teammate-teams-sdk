@@ -13,7 +13,7 @@ En P3 et P4, toutes les réponses partaient **pendant** le tour (`ctx.ReplyAsync
 ## Décisions
 
 1. **Un seul point d'envoi différé : `SdkThreadReplyTransport`** (module Teams).
-   - Il appelle `TeamsBotApplication.ReplyAsync(channelId, rootMessageId, text, serviceUrl, null, ct)` : une réponse dans la chaîne de la racine. Cette méthode n'a **pas de repli** ; une erreur remonte et rien n'est publié ailleurs.
+   - Il appelle `TeamsBotApplication.ReplyAsync(channelId, rootMessageId, text, serviceUrl, null, ct)` : une réponse dans la chaîne de la racine. Cette méthode n'a **pas de repli** ; une erreur remonte et rien n'est publié ailleurs. *Depuis P7*, la même méthode reçoit un `MessageActivityInput` en Markdown étendu au lieu d'un texte brut (lignes séparées, ponctuation échappée : ADR 0011, décision 11). La route est inchangée, et la preuve P7 l'a revérifiée dans un vrai fil.
    - **L'adresse de service est toujours passée.** Si on passe `null`, le SDK prend la **dernière** adresse qu'il a vue, peut-être celle d'un autre fil. Le transport passe toujours celle mémorisée avec le fil.
    - `SendAsync` (niveau application ou niveau tour) n'est **jamais** appelé : sans chaîne de réponse, il crée un message au niveau du canal. `ArchitectureTests` le vérifie dans tous les dossiers qui ont accès au SDK Teams.
    - Les cartes ne passent pas encore par ce transport (`NotSupportedException`) : elles arrivent avec les phases des cartes.

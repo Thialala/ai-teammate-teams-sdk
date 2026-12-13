@@ -41,7 +41,9 @@ public sealed class SdkThreadReplyTransport(string appId, ThreadReplySender send
                 throw new NotSupportedException("Card replies are not wired to the SDK yet (they come with the card phases).");
             }
 
-            SendActivityResponse? response = await app.ReplyAsync(channelId, rootMessageId, content.Text, serviceUrl, null, ct);
+            // Extended Markdown: paragraphs, no arbitrary HTML; ForTeams escapes every value (Contracts/Transport.cs).
+            MessageActivityInput message = new MessageActivityInput().WithText(content.ForTeams, TextFormats.ExtendedMarkdown);
+            SendActivityResponse? response = await app.ReplyAsync(channelId, rootMessageId, message, serviceUrl, null, ct);
             return response?.Id;
         });
 

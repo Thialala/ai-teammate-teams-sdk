@@ -1,19 +1,25 @@
 # Guide de lecture — ce qui a été construit en P7
 
-*Version du 13/12/2026. Ce guide décrit ce qui existe dans le dépôt après P7 (étapes de progression sur une mention). Lisez d'abord [`Guide-de-lecture-P6.md`](./Guide-de-lecture-P6.md) (proposition sur mention). Décisions : [`adr/0011-progress-steps.md`](./adr/0011-progress-steps.md).*
+*Version du 14/12/2026. Ce guide décrit ce qui existe dans le dépôt après P7 (étapes de progression sur une mention). Lisez d'abord [`Guide-de-lecture-P6.md`](./Guide-de-lecture-P6.md) (proposition sur mention). Décisions : [`adr/0011-progress-steps.md`](./adr/0011-progress-steps.md).*
 
 ## 1. Où on en est, honnêtement
 
-| Prouvé hors ligne (tests) | Pas encore prouvé sur le tenant |
+| Prouvé hors ligne (tests) | Prouvé sur le tenant (13 et 14/12/2026) |
 |---|---|
-| Sur une mention : départ, trois mises à jour, puis la réponse qui clôt le plan ; versions +1 à chaque changement | Que Teams affiche bien l'indicateur sous la mention dans un **canal**, et « Completed steps » sous la réponse |
-| Chaque étape affichée correspond au travail en cours (compteurs du fil, du plan et du modèle au moment de chaque appel) | Que la réponse finale du plan arrive **dans le fil** (sous la racine), comme la réponse de P6 |
-| Fil B, plan illisible, erreur inattendue : l'indicateur est **toujours** fermé (`Stop` ou `Error`) | Que l'indicateur disparaît sans message sur le fil B |
-| Stop à chacun des cinq moments : rien publié, plus aucun appel, proposition invalidée | Le vrai bouton Stop de Teams (`409 PlanConflict`) |
-| Indicateur refusé, en échec ou désactivé : **une** réponse qui liste les étapes | Le repli dans un vrai fil |
-| Sans mention, fil illisible : **aucun** indicateur | Visibilité pour un second utilisateur (pas de second compte pour l'instant) |
+| Sur une mention : départ, trois mises à jour, puis la réponse qui clôt le plan ; versions +1 à chaque changement | L'indicateur sous la mention dans un **canal**, les trois étapes, « Completed steps » sous la réponse (Teams en français : « Raisonnement pendant 6 secondes ») |
+| Chaque étape affichée correspond au travail en cours (compteurs du fil, du plan et du modèle au moment de chaque appel) | La réponse du plan arrive **dans le fil**, comme celle de P6 |
+| Fil B, plan illisible, erreur inattendue : l'indicateur est **toujours** fermé (`Stop` ou `Error`) | Fil B : l'indicateur disparaît sans message |
+| Stop à chacun des cinq moments : rien publié, plus aucun appel, proposition invalidée | Le vrai bouton Stop : `409 PlanConflict` à la mise à jour suivante, rien publié |
+| Indicateur refusé, en échec ou désactivé : **une** réponse qui liste les étapes | Le repli dans un vrai fil : un seul message avec « Steps: ✓ … » |
+| Une réaction ou un plan attaché n'est pas une modification ; une valeur ne peut devenir ni lien, ni HTML, ni formule | Lignes séparées et aucune barre oblique visible, par le plan **et** par le transport du fil |
 
-408 tests passent, dont 24 dans `ProgressTests`. L'API de plan est **expérimentale** dans le SDK et la fonctionnalité est en **préversion** dans Teams : la preuve réelle dira ce qui marche vraiment dans un canal.
+Pas encore prouvé : la visibilité pour un **second utilisateur** (pas de second compte pour l'instant).
+
+411 tests passent, dont 24 dans `ProgressTests`. L'API de plan est **expérimentale** dans le SDK et la fonctionnalité est en **préversion** dans Teams.
+
+**Ce que la preuve réelle a appris (deux correctifs, ADR 0011, décisions 10 et 11) :**
+1. Teams **modifie le message de la mention** quand il y attache le plan (`etag` et `lastModifiedDateTime` changent ; le texte et `lastEditedDateTime`, non). Notre relecture d'avant la réponse croyait le fil modifié et se taisait. La révision d'un message ne reflète plus que ses mots (`GraphMessageMapper.Revision`). Sans cela, en P8, un simple 👍 aurait annulé une proposition.
+2. Sans `textFormat`, Teams fusionne les lignes et interprète liens et HTML. La réponse part désormais en **Markdown étendu**, une ligne par paragraphe, toute la ponctuation échappée (`ReplyPayload.ForTeams`).
 
 ## 2. Le chemin d'une @mention, avec les étapes
 
@@ -60,6 +66,7 @@ Activity Teams (Socket Mode)
 | 7 | `Contracts/PlanSyncOptions.cs`, `SocketHost.cs` | `NativeProgressEnabled` et le mode annoncé au démarrage. |
 | 8 | `tests/PlanSync.Tests/Support/RecordingProgressPlan.cs` | Le faux plan : il enregistre chaque appel (`start read-plan:Active:1 …`) et peut simuler un Stop ou une panne au n-ième appel. |
 | 9 | `tests/PlanSync.Tests/ProgressTests.cs` | Les 24 tests de P7. |
+| 10 | `Graph/GraphMessageMapper.cs` (`Revision`), `Contracts/Transport.cs` (`ReplyPayload.ForTeams`) | Les deux correctifs issus de la preuve réelle : ce qui compte comme une modification d'un message, et le texte tel que Teams doit le recevoir. |
 
 ## 4. Pourquoi ces choix (en une ligne chacun)
 
@@ -72,6 +79,8 @@ Activity Teams (Socket Mode)
 - **Plan reconstruit sans `replyChain`** : cette liaison est propre aux conversations privées ; le prompt l'interdit pour un canal.
 - **Route vérifiée avant usage** : le plan ne doit s'afficher que sous le message déclencheur, dans le canal validé.
 - **Pas d'indicateur sans mention** : en mode passif (P9), rien ne doit devenir visible avant qu'un contrôle silencieux ait trouvé une différence.
+- **Révision = les mots du message** : Teams modifie un message pour une réaction ou un plan attaché ; seul un changement de texte peut rendre une proposition fausse.
+- **Markdown étendu, tout échappé** : des paragraphes lisibles, et aucune valeur venue du fil ne peut devenir un lien ou du HTML dans la réponse de PlanSync.
 
 ## 5. Expériences sans risque (aucun cloud)
 
@@ -84,9 +93,9 @@ Pour voir un garde-fou fonctionner, supprimez dans `ThreadDecisionFlow.HandleAsy
 
 Pour lire la séquence exacte des appels, regardez le test `A_mention_shows_three_steps_and_the_proposal_closes_the_plan` : chaque ligne attendue (`start read-plan:Active:1 compare:Proposed:1 prepare:Proposed:1`, puis `update …`, puis `complete …`) est un appel au plan.
 
-## 6. Preuve réelle (à faire, sur votre accord)
+## 6. Preuve réelle (faite les 13 et 14/12/2026)
 
-Elle utilise le fichier, le canal et les fils de P6. Démarrez l'hôte **avant** de poster (le Socket Mode ne relivre jamais un message envoyé pendant qu'il est arrêté).
+Le détail (journaux, réponse `409` de Teams, observations, retour arrière) est dans l'ADR 0011, section « Preuve réelle ». Pour la refaire, avec le fichier, le canal et les fils de P6, démarrez l'hôte **avant** de poster (le Socket Mode ne relivre jamais un message envoyé pendant qu'il est arrêté) :
 
 ```powershell
 dotnet build PlanSync.slnx
@@ -95,12 +104,16 @@ dotnet run --project src/PlanSync.TeamsSdkHost --launch-profile PlanSync-LiveMod
 dotnet run --project src/PlanSync.TeamsSdkHost --launch-profile PlanSync-ProgressFallback --no-build
 ```
 
-| Étape | Profil | Message | Attendu dans Teams | Attendu dans le journal |
+Message : une réponse dans le fil, avec la mention **choisie dans la liste** (une mention collée en texte arrive comme `NotTriggered`) : « @PlanSync Ignite please check this thread against the launch plan. »
+
+| Étape | Profil | Fil | Vu dans Teams | Journal |
 |---|---|---|---|---|
-| 1 | `PlanSync-Socket` | nouveau fil A + mention | indicateur sous la mention, trois étapes, réponse sous la racine avec « Completed steps » | `progress=Completed` |
-| 2 | `PlanSync-Socket` | nouveau fil B + mention | indicateur bref, puis rien | `Silent (NoDifference)`, `progress=Stopped` |
-| 3 | `PlanSync-LiveModel` | nouveau fil A + mention, **Stop** pressé pendant les étapes | indicateur arrêté, aucune réponse | `Silent (StoppedByUser)`, `progress=StoppedByUser` |
-| 4 | `PlanSync-ProgressFallback` | nouveau fil A + mention | pas d'indicateur, une seule réponse qui se termine par « Steps: ✓ … » | `progress=Degraded (NotSupportedException)` |
+| 1 | `PlanSync-Socket` | A | indicateur sous la mention, trois étapes, réponse dans le fil, sur trois lignes, avec « Completed steps » | `Proposal (Proposed), changes=2, progress=Completed` (9,7 à 9,8 s) |
+| 2 | `PlanSync-Socket` | B | indicateur bref, puis rien | `Silent (NoDifference), progress=Stopped` (5,6 s) |
+| 3 | `PlanSync-LiveModel` | A : déplier l'indicateur, puis **Stop** | indicateur arrêté, aucune réponse | `Silent (StoppedByUser), progress=StoppedByUser` (8,8 s) |
+| 4 | `PlanSync-ProgressFallback` | A | pas d'indicateur, un seul message, lignes séparées, « Steps: » et trois « ✓ … » | `Proposal (Proposed), changes=2, progress=Degraded (NotSupportedException)` (5,9 à 7,3 s) |
+
+Le bouton Stop n'est visible qu'une fois l'indicateur **déplié** : avec ~8 s de traitement, il faut cliquer vite.
 
 Retour arrière : le profil `PlanSync-ProgressFallback` (ou `PlanSync__NativeProgressEnabled=false`) supprime tout appel à l'API expérimentale.
 
@@ -112,3 +125,5 @@ Retour arrière : le profil `PlanSync-ProgressFallback` (ou `PlanSync__NativePro
 - **`409 PlanConflict`** : la réponse de Teams à un appel sur un plan arrêté par l'utilisateur (ou déjà terminé) ; ne jamais réessayer.
 - **Mode dégradé** : l'indicateur natif n'est pas disponible ; le traitement continue et la réponse liste les étapes.
 - **`replyChain`** : une liaison propre aux conversations privées, que l'on n'utilise pas dans un canal.
+- **`lastEditedDateTime` / `lastModifiedDateTime`** (Graph) : le premier ne change qu'avec une modification du texte ; le second change aussi pour une réaction ou quand Teams attache un plan.
+- **Markdown étendu** (`extendedmarkdown`) : le format de texte recommandé par Teams ; paragraphes, listes, tableaux, sans HTML arbitraire.

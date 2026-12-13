@@ -1,5 +1,7 @@
 using System.Globalization;
 using System.Net;
+using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using PlanSync.Contracts;
@@ -26,18 +28,28 @@ public static class GraphMessageMapper
         string created = Text(message, "createdDateTime") ?? throw new FormatException("A Graph message has no createdDateTime.");
         bool deleted = Text(message, "deletedDateTime") is not null;
         (SenderKind sender, string? authorId) = SenderOf(message, tenantId);
+        string text = deleted ? string.Empty : BodyText(message);
 
         return new ThreadMessage(
             id,
             isRoot,
             sender,
             authorId,
-            deleted ? string.Empty : BodyText(message),
+            text,
             DateTimeOffset.Parse(created, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal),
-            // Any edit changes the etag or the modification date, which invalidates a proposal built on this message.
-            Revision: $"{Text(message, "etag")}|{Text(message, "lastModifiedDateTime")}",
+            Revision: Revision(Text(message, "lastEditedDateTime"), text),
             IsDeleted: deleted);
     }
+
+    /// <summary>
+    /// What makes a message "the same message" for a proposal: its words. The revision changes with an edit
+    /// (<c>lastEditedDateTime</c>, the "Edited" flag in Teams) or with any change of the text, and with nothing else.
+    /// Not <c>etag</c> or <c>lastModifiedDateTime</c>: Graph also changes them when someone adds a reaction, and Teams changes
+    /// them when it attaches a progress plan to the message (seen on the tenant in P7, ADR 0011). With them, every mention
+    /// would look edited while PlanSync is answering it, and a "thumbs up" would cancel a proposal.
+    /// </summary>
+    public static string Revision(string? lastEditedDateTime, string text)
+        => $"{lastEditedDateTime ?? "not-edited"}|{Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(text)))[..16]}";
 
     public static (SenderKind Kind, string? ObjectId) SenderOf(JsonElement message, string tenantId)
     {

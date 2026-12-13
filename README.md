@@ -17,7 +17,7 @@ Application « coéquipier » pour Microsoft Teams, en **C# / .NET 10**. Dans un
 | P4 | RSC : liste autorisée avant Graph, réception passive comptée, lecture racine + réponses, refus hors consentement | ✅ terminé avec deux réserves : réception passive, lecture de la racine et des réponses, et refus hors liste prouvés sur le tenant. Les refus côté Graph (équipe sans consentement, autre identité) ne sont pas prouvés (ADR 0008). |
 | P5 | Fils : réponse différée en L2 sous la bonne racine, adresse vérifiée, un traitement à la fois par fil, aucun mélange | ✅ terminé : sur le tenant, une mention en racine ou en réponse reçoit sa réponse en arrière-plan, sous la bonne racine, et Graph le vérifie ; deux fils ne se mélangent pas. La sérialisation de mentions rapprochées n'est prouvée que hors ligne (ADR 0009). La livraison après une reconnexion du Socket Mode a été prouvée en P6 (ADR 0010). Test UX Ignite reporté (proposé en P6b). |
 | **P6** | **Proposition en texte sur mention ; droit `read` sur le seul fichier du plan** | ✅ **terminé** : sur le tenant, le seul fichier du plan est lisible et son voisin invisible (`NotFound`) ; une mention propose les deux différences dans un vrai fil, avec l'extracteur à règles puis avec le modèle réel `gpt-4.1` ; sans mention, hors canal ou sans décision, rien (ADR 0010). |
-| **P7** | **Étapes de progression sur une mention ; Stop respecté ; un seul repli** | 🟡 **prouvé hors ligne (408 tests)** : trois étapes liées au vrai travail, une seule fin par traitement, Stop à tout moment sans rien publier, repli unique qui liste les étapes dans la réponse (ADR 0011). **Preuve sur le tenant à faire, sur accord.** |
+| **P7** | **Étapes de progression sur une mention ; Stop respecté ; un seul repli** | ✅ **terminé (411 tests)** : sur le tenant, l'indicateur s'affiche sous la mention avec les trois étapes, et la réponse arrive dans le fil avec « Completed steps » ; sans différence, il disparaît sans message ; Stop donne `409 PlanConflict` et rien n'est publié ; le repli tient en un seul message. La preuve a corrigé deux défauts : la révision d'un message (une réaction ou un plan attaché n'est plus une modification) et le format du texte (Markdown étendu, lignes séparées, tout échappé). Visibilité pour un second utilisateur non prouvée (ADR 0011). |
 | P8 → P10 | Approbation et écriture, mode passif, exploitation | à faire, une phase à la fois sur accord |
 
 Aucun appel cloud n'est fait par défaut : l'application démarre en `Transport=Disabled`, ne se connecte à rien, n'écrit rien. Depuis P6, **le pilote branche le cœur métier sur Teams** (profils `PlanSync-Socket` et `PlanSync-LiveModel`) : mention seulement, proposition en texte seulement, aucune écriture. Depuis P7, une mention affiche les trois étapes de progression natives de Teams pendant le traitement. Il refuse de démarrer tant que la liaison (canal **et** fichier du plan) et la confirmation d'audience manquent. Trois profils de diagnostic se connectent aussi à Teams, chacun pour une seule vérification :
@@ -60,7 +60,7 @@ Règles de dépendance (vérifiées par `ArchitectureTests`) : un module n'utili
 ## Commandes
 
 ```powershell
-# Compiler et lancer tous les tests (hors ligne, aucun cloud) : 408 tests
+# Compiler et lancer tous les tests (hors ligne, aucun cloud) : 411 tests
 dotnet test PlanSync.slnx
 
 # Seulement les 27 cas de recette hors ligne
@@ -107,6 +107,8 @@ Ne les lancez que sur accord, avec les identifiants dans `dotnet user-secrets` (
 | `ProgressTests` | **Séquence** exacte sur le fil A : départ, trois mises à jour, réponse qui clôt le plan ; versions +1 par changement. **Vrai travail** : au moment de chaque appel, les compteurs (fil, plan, modèle) montrent que l'étape affichée correspond au travail en cours. **Fins** : fil B → arrêt sans message ; plan illisible → erreur ; fil illisible → aucun appel ; sans mention → aucun appel et réponse simple. **Stop** à chacun des cinq moments : rien publié, aucune proposition en attente, plus aucun appel, et le modèle n'est pas appelé si Stop arrive avant la comparaison. **Repli** : départ refusé, indicateur désactivé, mise à jour en échec → une seule réponse qui liste les étapes terminées. Réponse finale en échec → rien republié autrement. Erreur inattendue → l'indicateur est fermé. **SDK** : route du plan liée au canal et au message déclencheur ; traduction des états ; sources refusées sur une étape non terminée ; `PlanConflictException` → Stop. |
 | `PilotTests` | (ajout) Le plan de progression est créé **dans le tour**, et seulement pour un message qui sera analysé. |
 | `SdkSurfaceTests` | (ajout) Constructeur `Plan(ApiClient, String, String)`, `Context<T>.Api`, `CompleteAsync` → `SendActivityResponse`, `PlanConflictException : HttpRequestException`. |
+| `RscReadTests` | (ajout, correctif de la preuve réelle) Une réaction ou un plan attaché par Teams (`etag` et `lastModifiedDateTime` changés, texte identique) n'est **pas** une modification ; une modification ou un autre texte change la révision. |
+| `ThreadTransportTests` | (ajout, correctif de la preuve réelle) Chaque ligne d'une réponse devient un paragraphe ; une valeur venue de la conversation ne devient jamais un lien, du HTML ou une formule (ponctuation échappée). |
 
 ## Ce que couvrent les tests de P6
 
