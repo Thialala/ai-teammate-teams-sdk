@@ -1,6 +1,6 @@
 # ADR 0007 — Connexion Teams en Socket Mode (P3)
 
-**Statut :** accepté, **partiellement prouvé**. La connexion Socket Mode et l'échec d'authentification sont prouvés sur le tenant de test. La **réponse visible dans un fil Teams** ne l'est pas encore : l'application n'est pas installée (étape suivante, sur accord).
+**Statut :** accepté. **Critère de P3 atteint** sur le tenant de test : réponse visible dans un fil Teams, échec d'authentification testé et journalisé sans contenu. Restent non prouvés : la reconnexion automatique après une coupure réseau et la déduplication sur une vraie double livraison (voir en bas).
 
 ## Contexte
 P3 doit prouver que l'hôte C# se connecte à Teams en Socket Mode (connexion WebSocket sortante, sans endpoint public), qu'une livraison reçue peut recevoir une réponse dans son fil, et qu'une authentification refusée est journalisée **sans contenu**. Aucun message n'est lu ni analysé à cette étape.
@@ -25,12 +25,16 @@ P3 doit prouver que l'hôte C# se connecte à Teams en Socket Mode (connexion We
 | Même inscription | `teams app get` et `teams app bot get` : **404**. `teams app list` : 6 applications, **aucune** n'a cet identifiant. Elle n'est pas un bot Teams : cause du 401. |
 | Faux secret | Entra répond `AADSTS7000215`, l'hôte journalise `Startup failed (MsalServiceException)` et sort avec le **code 2**. Ni le faux secret, ni un jeton, ni l'identifiant du tenant dans la sortie. |
 | Nouvelle inscription « PlanSync Ignite » (`botLocation = teams-managed`, `socketMode = True`) | Hôte connecté : régions **emea, amer, apac** `Ready`, statut agrégé `Ready`. Aucune erreur. |
+| Application installée dans l'équipe de test (manifeste généré par la CLI, aucune RSC), @mention dans un message racine | Réponse **dans le fil**, texte fixe. Journal : `Activity <id>: Reply.` puis `Replied in the thread. tenant=… team=… channel=…` (identifiants seulement, ni texte ni auteur). |
+| Arrêt du processus, relance, @mention dans une **réponse** du même fil | Une seule instance active ; reconnexion des trois régions ; réponse dans le **même** fil. |
+| @mention envoyée **avant** le démarrage de l'hôte | Jamais livrée après la connexion : rien n'est rejoué pour un hôte hors ligne (une seule observation). Conséquence produit : un message envoyé pendant une coupure est perdu pour PlanSync ; les phases suivantes relisent le fil (Graph) au prochain déclencheur, elles ne comptent pas sur la livraison. |
 
 ## Ce qui n'est PAS prouvé
-- **Réponse visible dans Teams.** L'application n'est pas installée ; aucune @mention n'a été reçue. Le chemin `OnMessage` → `ReplyAsync(Thread)` n'est testé que sur du JSON synthétique.
-- **Reconnexion** après coupure du socket, et **déduplication** sur une vraie double livraison.
+- **Reconnexion automatique** après une coupure du socket sans arrêt du processus (coupure réseau) : seul l'arrêt/relance du processus a été testé.
+- **Déduplication** sur une vraie double livraison : Teams n'en a produit aucune pendant le test ; elle n'est prouvée que par les tests unitaires.
+- Les chemins de refus (mauvais tenant, conversation personnelle, expéditeur non humain) ne sont prouvés que sur du JSON synthétique. Sans RSC, Teams ne livre de toute façon que les messages qui mentionnent l'application.
 - **Contenu des journaux du SDK en `Information`** : non audité, donc maintenu en `Warning`.
-- Les identifiants d'équipe et de canal pour la liste autorisée (P4) seront journalisés par la sonde à la première réponse (identifiants, pas de contenu).
+- L'application installée utilise le manifeste **généré par la CLI** (portées `personal`, `team`, `groupChat`, aucune RSC), plus large que le manifeste de référence (`appPackage/`, portée `team` seule) : à remplacer en P4.
 - Avertissement du SDK : aucun identifiant de **téléchargement SharePoint** pour un secret client (seules les URL pré-autorisées sont suivies). À réévaluer en P6/P8 (ADR 0005).
 
 ## À faire par l'utilisateur

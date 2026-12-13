@@ -13,7 +13,7 @@ Application « coéquipier » pour Microsoft Teams, en **C# / .NET 10**. Dans un
 | P0 | Cadrage, faisabilité, conflits | ✅ validé |
 | P1 | Solution .NET, tests, fichiers de référence locaux | ✅ terminé (voir `docs/adr/`) |
 | P2 | Cœur métier hors Teams : lecture/écriture Word, fenêtre de fil, extraction, comparaison, approbation, 27 cas hors ligne | ✅ terminé (ADR 0006) |
-| **P3** | **Connexion Teams en Socket Mode, sonde de connectivité, échec d'authentification journalisé sans contenu** | 🟡 **en cours** : connexion prouvée (3 régions `Ready`) ; **réponse visible dans Teams non prouvée** (application non installée) (ADR 0007) |
+| **P3** | **Connexion Teams en Socket Mode, sonde de connectivité, échec d'authentification journalisé sans contenu** | ✅ **terminé** : réponse visible dans un fil Teams, y compris après redémarrage ; échec d'authentification propre (ADR 0007) |
 | P4 → P10 | RSC, fils, progression, approbation, mode passif, exploitation | à faire, une phase à la fois sur accord |
 
 Aucun appel cloud n'est fait par défaut : l'application démarre en `Transport=Disabled`, ne se connecte à rien, n'écrit rien. **Le cœur métier existe et est testé, mais l'hôte ne le branche pas encore sur Teams** (P4 → P5). Seul le profil `PlanSync-Probe` se connecte à Teams, et ne fait que répondre à une @mention par un texte fixe.

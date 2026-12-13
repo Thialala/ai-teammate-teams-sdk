@@ -6,12 +6,15 @@
 
 | Prouvé | Pas encore prouvé |
 |---|---|
-| L'hôte se connecte à Teams en Socket Mode : régions **emea, amer, apac** `Ready` | Une **réponse visible** dans un fil Teams (l'application n'est pas installée) |
-| Un secret refusé donne un échec **propre** : une ligne, code de sortie 2, aucun secret ni jeton dans la sortie | La **reconnexion** après une coupure du socket |
-| La sonde de connectivité (décision + déduplication) est testée avec de vraies `Activity` JSON synthétiques | La déduplication sur une vraie double livraison |
-| 268 tests | Les journaux du SDK en niveau `Information` (non audités, donc en `Warning`) |
+| L'hôte se connecte à Teams en Socket Mode : régions **emea, amer, apac** `Ready` | La **reconnexion automatique** après une coupure réseau (seul l'arrêt/relance du processus est testé) |
+| Une @mention reçoit une **réponse visible dans le fil**, y compris après redémarrage du processus et pour une réponse dans un fil | La déduplication sur une vraie double livraison (aucune ne s'est produite) |
+| Un secret refusé donne un échec **propre** : une ligne, code de sortie 2, aucun secret ni jeton dans la sortie | Les refus (mauvais tenant, conversation personnelle, expéditeur non humain) ailleurs que sur du JSON synthétique |
+| Les journaux de la sonde ne contiennent que verdict et identifiants | Les journaux du SDK en niveau `Information` (non audités, donc en `Warning`) |
+| 268 tests | |
 
 La sonde **ne lit rien** : elle répond par un texte fixe à une @mention et ne conserve ni texte, ni auteur.
+
+> ⚠️ Une @mention envoyée **pendant que l'hôte est arrêté** n'est jamais livrée ensuite. C'est pour cela que les phases suivantes relisent le fil (Graph) au prochain déclencheur au lieu de compter sur chaque livraison.
 
 ## 2. Ce qui s'est passé pendant le test réel (pour comprendre le 401)
 
@@ -46,13 +49,13 @@ dotnet test PlanSync.slnx --filter "FullyQualifiedName~TeamsDeliveryTests"
 dotnet user-secrets list --project src/PlanSync.TeamsSdkHost | ForEach-Object { ($_ -split ' = ', 2)[0] }
 ```
 
-## 6. Expérience avec le tenant (sur accord, après installation)
+## 6. Expérience avec le tenant (déjà réalisée, reproductible sur accord)
 
 ```powershell
 dotnet run --project src/PlanSync.TeamsSdkHost --launch-profile PlanSync-Probe
 ```
 
-Attendu : `[socket] Aggregate status: Ready.` puis, quand une personne **@mentionne** l'application dans un canal de l'équipe de test, une réponse **dans le fil** : *« PlanSync is connected. This was a connectivity check: nothing was read or analysed. »*. Arrêtez avec Ctrl+C.
+Attendu : `[socket] Aggregate status: Ready.` puis, quand une personne **@mentionne** l'application dans un canal de l'équipe de test, une réponse **dans le fil** : *« PlanSync is connected. This was a connectivity check: nothing was read or analysed. »*. Le journal ne montre que `[probe] Activity <id>: Reply.` et `[probe] Replied in the thread. tenant=… team=… channel=…`. Lancez l'hôte **avant** de mentionner l'application, et une seule instance à la fois. Arrêtez avec Ctrl+C.
 
 ## 7. Vocabulaire
 
