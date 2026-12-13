@@ -1,5 +1,6 @@
 using PlanSync.Contracts;
 using PlanSync.Modules.Context;
+using PlanSync.Modules.Progress;
 
 namespace PlanSync.TeamsSdkHost.Flow;
 
@@ -30,6 +31,8 @@ public sealed record PilotAdmissionReport(PilotAdmission Admission, ScopeVerdict
 /// <param name="Outcome">Null when the run failed (see <paramref name="Error"/>).</param>
 /// <param name="ChangeCount">Number of changes in the proposal that was posted (0 otherwise).</param>
 /// <param name="Error">The exception type when the run failed (for example publishing was refused by Teams).</param>
+/// <param name="Progress">How the progress indicator ended (null when the run failed).</param>
+/// <param name="ProgressIssue">Why the native indicator was unavailable (degraded mode only), as an exception type.</param>
 public sealed record PilotRun(
     string ThreadTag,
     FlowOutcome? Outcome,
@@ -37,7 +40,9 @@ public sealed record PilotRun(
     int ChangeCount,
     TimeSpan Duration,
     string? Error,
-    string Counters);
+    string Counters,
+    ProgressOutcome? Progress = null,
+    string? ProgressIssue = null);
 
 /// <summary>
 /// P6: runs the real <see cref="ThreadDecisionFlow"/> for each delivered message.
@@ -45,9 +50,11 @@ public sealed record PilotRun(
 ///   in the turn (milliseconds, no Graph, no model):
 ///     1. allow-list (ScopePolicy)         wrong tenant, team or channel, bot, guest...  -> counted, dropped
 ///     2. trigger (TriggerPolicy)          no mention in the mention-only pilot          -> counted, dropped
-///     3. queue                            one analysis at a time per thread; the handler returns at once
+///     3. progress plan (P7)               created from the turn's context, nothing sent yet
+///     4. queue                            one analysis at a time per thread; the handler returns at once
 ///   in the background, for THAT message's thread only:
-///     4. ThreadDecisionFlow               read the thread, read the plan, extract, verify, then propose or stay silent
+///     5. ThreadDecisionFlow               read the thread, read the plan, extract, verify, then propose or stay silent,
+///                                         showing its three steps on a mention
 ///
 /// The flow checks 1 and 2 again: they are cheap, and the flow must stay safe even when it is called another way.
 /// </summary>
@@ -62,7 +69,11 @@ public sealed class ThreadDecisionRunner(
     public DeliveryCounters Counters { get; } = new();
 
     /// <summary>Synchronous and fast: decides, queues and returns. The analysis runs later, from the queue.</summary>
-    public PilotAdmissionReport Admit(IncomingMessage message)
+    /// <param name="createProgress">
+    /// Builds the progress plan of this message from its turn. Called only for a message that will be analysed, and in the
+    /// turn (the SDK plan is bound to the turn's context). Null: no indicator (tests, diagnostics).
+    /// </param>
+    public PilotAdmissionReport Admit(IncomingMessage message, Func<IProgressPlan>? createProgress = null)
     {
         ScopeVerdict scope = ScopePolicy.Evaluate(binding, message);
         if (scope != ScopeVerdict.InScope)
@@ -77,8 +88,9 @@ public sealed class ThreadDecisionRunner(
             return new PilotAdmissionReport(PilotAdmission.NotTriggered, scope);
         }
 
+        IProgressPlan? progress = createProgress?.Invoke();
         string tag = ThreadTags.Of(message.Thread.Key);
-        PilotAdmission admission = queue.Enqueue(message.Thread.Key, ct => RunAsync(message, tag, ct)) switch
+        PilotAdmission admission = queue.Enqueue(message.Thread.Key, ct => RunAsync(message, progress, tag, ct)) switch
         {
             QueueAdmission.Started => PilotAdmission.Started,
             QueueAdmission.Queued => PilotAdmission.Queued,
@@ -89,14 +101,14 @@ public sealed class ThreadDecisionRunner(
         return new PilotAdmissionReport(admission, scope, tag);
     }
 
-    private async Task RunAsync(IncomingMessage message, string tag, CancellationToken ct)
+    private async Task RunAsync(IncomingMessage message, IProgressPlan? progress, string tag, CancellationToken ct)
     {
         long started = time.GetTimestamp();
         try
         {
-            FlowResult result = await flow.HandleAsync(message, ct);
+            FlowResult result = await flow.HandleAsync(message, progress, ct);
             int changes = result.Outcome == FlowOutcome.Proposal ? result.Proposal?.Changes.Length ?? 0 : 0;
-            Report(new(tag, result.Outcome, result.Reason, changes, time.GetElapsedTime(started), null, string.Empty));
+            Report(new(tag, result.Outcome, result.Reason, changes, time.GetElapsedTime(started), null, string.Empty, result.Progress, result.ProgressIssue));
         }
         catch (Exception e) when (e is not OperationCanceledException)
         {

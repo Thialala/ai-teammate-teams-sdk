@@ -3,6 +3,7 @@ using PlanSync.Contracts;
 using PlanSync.Modules.Approval;
 using PlanSync.Modules.Context;
 using PlanSync.Modules.Decisions;
+using PlanSync.Modules.Progress;
 
 namespace PlanSync.TeamsSdkHost.Flow;
 
@@ -18,6 +19,10 @@ namespace PlanSync.TeamsSdkHost.Flow;
 ///   7. publish             re-read the thread first; post in the SAME thread
 ///
 /// The default answer at every step is silence. The agent only speaks when it has a verified, sourced difference.
+///
+/// P7, progress: on a mention, once the thread is known to be readable, Teams shows three steps under the message, each one
+/// covering real work (<see cref="DecisionProgress"/>): reading the plan, comparing, preparing. The answer closes them.
+/// No difference, or an abstention: the indicator disappears without a message. Stop pressed: the run publishes nothing.
 /// </summary>
 public sealed class ThreadDecisionFlow(
     PlanSyncOptions options,
@@ -27,7 +32,15 @@ public sealed class ThreadDecisionFlow(
     ProposalStore proposals,
     IThreadReplyTransport transport)
 {
-    public async Task<FlowResult> HandleAsync(IncomingMessage message, CancellationToken ct)
+    /// <summary>Without a progress indicator (tests, benchmark, and every caller that does not ask for one).</summary>
+    public Task<FlowResult> HandleAsync(IncomingMessage message, CancellationToken ct) => HandleAsync(message, progress: null, ct);
+
+    /// <param name="progress">The indicator for this message, or null for none. It is used only for a mention (see remarks).</param>
+    /// <remarks>
+    /// On a mention, someone asked: the steps may show right away. Without a mention (passive mode, P9), nothing may become
+    /// visible before a silent check has found a real difference, so no indicator is started here.
+    /// </remarks>
+    public async Task<FlowResult> HandleAsync(IncomingMessage message, IProgressPlan? progress, CancellationToken ct)
     {
         if (ScopePolicy.Evaluate(binding, message) != ScopeVerdict.InScope)
         {
@@ -39,12 +52,38 @@ public sealed class ThreadDecisionFlow(
             return new FlowResult(FlowOutcome.Silent, FlowReason.NotTriggered);
         }
 
-        ThreadKey thread = message.Thread.Key;
-
-        WindowResult window = await analysis.ReadWindowAsync(thread, message.MessageId, ct);
+        WindowResult window = await analysis.ReadWindowAsync(message.Thread.Key, message.MessageId, ct);
         if (!window.IsUsable)
         {
+            // Before any indicator: a thread that cannot be read reliably shows nothing at all.
             return new FlowResult(FlowOutcome.Abstain, FlowReason.ThreadNotReliable);
+        }
+
+        DecisionProgress steps = message.MentionsThisAgent && progress is not null
+            ? DecisionProgress.For(progress)
+            : DecisionProgress.NotRequested;
+        try
+        {
+            FlowResult result = await DecideAsync(message, window.Messages, steps, ct);
+            return result with { Progress = steps.Outcome, ProgressIssue = steps.Issue };
+        }
+        catch when (steps.IsShowing)
+        {
+            // Whatever failed, the indicator must not stay orphaned under the message.
+            await steps.EndWithErrorAsync();
+            throw;
+        }
+    }
+
+    private async Task<FlowResult> DecideAsync(
+        IncomingMessage message, ImmutableArray<ThreadMessage> window, DecisionProgress steps, CancellationToken ct)
+    {
+        ThreadKey thread = message.Thread.Key;
+
+        // Step 1, "Checked the launch plan": download the file and read its table.
+        if (!await steps.BeginAsync(ct))
+        {
+            return StoppedByUser();
         }
 
         PlanDocumentSnapshot plan;
@@ -54,19 +93,28 @@ public sealed class ThreadDecisionFlow(
         }
         catch (PlanDocumentException)
         {
+            await steps.EndWithErrorAsync();
             return new FlowResult(FlowOutcome.Abstain, FlowReason.PlanNotReadable);
         }
 
-        AnalysisResult? result = await analysis.AnalyzeAsync(plan, window.Messages, ct);
+        // Step 2, "Compared it with the conversation": extraction, then every candidate checked in C# against the plan.
+        if (!await steps.AdvanceAsync(ct))
+        {
+            return StoppedByUser();
+        }
+
+        AnalysisResult? result = await analysis.AnalyzeAsync(plan, window, ct);
         if (result is null)
         {
+            await steps.EndWithErrorAsync();
             return new FlowResult(FlowOutcome.Abstain, FlowReason.ExtractionFailed);
         }
 
-        ImmutableArray<string> invalidated = InvalidateStaleProposals(thread, window.Messages, result);
+        ImmutableArray<string> invalidated = InvalidateStaleProposals(thread, window, result);
 
         if (!result.ConflictingFieldKeys.IsEmpty)
         {
+            await steps.EndSilentlyAsync();
             return Ended(invalidated, FlowOutcome.Abstain, FlowReason.Conflicting);
         }
 
@@ -75,13 +123,20 @@ public sealed class ThreadDecisionFlow(
         ImmutableArray<PlanChange> changes = message.MentionsThisAgent ? result.Changes : WithoutAlreadyProposed(thread, result.Changes);
         if (changes.IsEmpty)
         {
+            await steps.EndSilentlyAsync();
             return Ended(
                 invalidated,
                 FlowOutcome.Silent,
                 result.Changes.IsEmpty ? FlowReason.NoDifference : FlowReason.OldDecisionResurfacing);
         }
 
-        return await PublishAsync(message, plan, window.Messages, changes, invalidated, ct);
+        // Step 3, "Prepared suggested updates": the proposal, a last look at the thread, then the answer.
+        if (!await steps.AdvanceAsync(ct))
+        {
+            return StoppedByUser(invalidated);
+        }
+
+        return await PublishAsync(message, plan, window, changes, invalidated, steps, ct);
     }
 
     private async Task<FlowResult> PublishAsync(
@@ -90,12 +145,14 @@ public sealed class ThreadDecisionFlow(
         ImmutableArray<ThreadMessage> window,
         ImmutableArray<PlanChange> changes,
         ImmutableArray<string> invalidated,
+        DecisionProgress steps,
         CancellationToken ct)
     {
         string key = ChangeSetKey.Compute(plan.VersionId, changes);
         Registration registration = proposals.TryCreate(message.Thread, plan, changes, window, key);
         if (registration.Outcome == RegistrationOutcome.Duplicate)
         {
+            await steps.EndSilentlyAsync();
             return Ended(invalidated, FlowOutcome.Silent, FlowReason.AlreadyProposed, registration.Proposal);
         }
 
@@ -106,14 +163,34 @@ public sealed class ThreadDecisionFlow(
         if (!latest.IsUsable || !SameMessages(window, latest.Messages))
         {
             proposals.InvalidatePending(proposal.ProposalId, InvalidationReason.SourceChanged);
+            await steps.EndSilentlyAsync();
             return new FlowResult(FlowOutcome.Abstain, FlowReason.ThreadChangedBeforePublishing);
+        }
+
+        // The three steps are done. The last one is shown completed before the answer closes the plan.
+        if (!await steps.AdvanceAsync(ct))
+        {
+            proposals.InvalidatePending(proposal.ProposalId, InvalidationReason.NotPublished);
+            return StoppedByUser(invalidated);
         }
 
         try
         {
             string text = string.Join('\n', ProposalText.ChangeLines(changes).Prepend(ProposalText.Announcement(changes.Length)));
-            string cardId = await transport.ReplyAsync(message.Thread, new ReplyPayload(text), idempotencyKey: proposal.ProposalId, ct);
+            ReplyPayload answer = new(text);
+
+            // With the indicator, the answer is the plan's completion (Teams adds "Completed steps" under it). Without it,
+            // the same answer goes through the thread transport, listing the steps when the indicator was unavailable.
+            string cardId = steps.IsShowing
+                ? await steps.CompleteAsync(answer, ct)
+                : await transport.ReplyAsync(message.Thread, steps.WithStepsIfDegraded(answer), idempotencyKey: proposal.ProposalId, ct);
             proposals.AttachCard(proposal.ProposalId, cardId);
+        }
+        catch (ProgressStoppedException)
+        {
+            // Stop was pressed just before the answer: nothing was posted, and nothing is posted another way.
+            proposals.InvalidatePending(proposal.ProposalId, InvalidationReason.NotPublished);
+            return StoppedByUser(invalidated);
         }
         catch
         {
@@ -165,6 +242,10 @@ public sealed class ThreadDecisionFlow(
 
     private static bool SameMessages(ImmutableArray<ThreadMessage> first, ImmutableArray<ThreadMessage> second)
         => first.Select(m => (m.Id, m.Revision)).SequenceEqual(second.Select(m => (m.Id, m.Revision)));
+
+    /// <summary>Stop was pressed: nothing is published. Proposals already invalidated by this run stay invalidated.</summary>
+    private static FlowResult StoppedByUser(ImmutableArray<string> invalidated = default)
+        => new(FlowOutcome.Silent, FlowReason.StoppedByUser, InvalidatedProposalIds: invalidated);
 
     private static FlowResult Ended(ImmutableArray<string> invalidated, FlowOutcome outcome, FlowReason reason, ChangeProposal? proposal = null)
         => invalidated.IsEmpty

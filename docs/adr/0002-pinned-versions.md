@@ -20,7 +20,7 @@ Toutes les versions sont centralisées dans `Directory.Packages.props` (aucune v
 ## Combinaisons prises en charge (à connaître)
 - Socket Mode : préversion publique, **bots nouvellement créés uniquement**, **non distribuable** via le Teams Store, 4 connexions par région au maximum, 25 s pour répondre à une activité. Recommandé pour le développement local seulement ; HTTPS pour la production.
 - Plans et étapes : API du SDK expérimentale ; un plan arrêté par l'utilisateur renvoie ensuite un conflit 409 (aucune relance).
-- Les avertissements d'API expérimentale sont déclarés **explicitement et localement** : `#pragma warning disable <id>` dans les seuls fichiers concernés (aujourd'hui `SocketHost.cs` et `SocketLifecycleLogging.cs` pour `ExperimentalTeamsSocketMode`), jamais en `NoWarn` global du projet.
+- Les avertissements d'API expérimentale sont déclarés **explicitement et localement** : `#pragma warning disable <id>` dans les seuls fichiers concernés (aujourd'hui `SocketHost.cs` et `SocketLifecycleLogging.cs` pour `ExperimentalTeamsSocketMode`, `Progress/SdkProgressPlan.cs` pour `ExperimentalTeamsPlan` depuis P7), jamais en `NoWarn` global du projet.
 
 ## Conséquences
 - `SdkSurfaceTests` épingle les signatures utilisées : une montée de version qui les change échoue immédiatement.

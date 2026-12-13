@@ -48,6 +48,21 @@ public class SdkSurfaceTests
     }
 
     [Fact]
+    public void A_plan_can_be_rebuilt_from_its_route_and_a_stop_is_a_distinct_error()
+    {
+        // P7 (SdkProgressPlan): the plan is rebuilt with the scoped API client, the conversation route and the prompt ID only,
+        // so a channel plan carries no chat reply-chain binding. The answer's ID comes back from CompleteAsync.
+        Type plan = FindType("Plan");
+        Assert.Contains(plan.GetConstructors(), c => c.GetParameters().Select(p => p.ParameterType.Name).SequenceEqual(["ApiClient", "String", "String"]));
+        Assert.NotNull(typeof(Context<>).GetProperty("Api"));
+        Assert.Equal(typeof(Task<Microsoft.Teams.Core.SendActivityResponse>), plan.GetMethod("CompleteAsync", [typeof(string), typeof(CancellationToken)])?.ReturnType);
+
+        // Stop pressed in Teams: the next call fails with this exception (HTTP 409 PlanConflict).
+        Type conflict = CoreAssembly.GetType("Microsoft.Teams.Core.PlanConflictException", throwOnError: true)!;
+        Assert.True(typeof(HttpRequestException).IsAssignableFrom(conflict));
+    }
+
+    [Fact]
     public void Plan_steps_support_the_three_states_we_use()
     {
         Type statuses = FindType("PlanStepStatuses");

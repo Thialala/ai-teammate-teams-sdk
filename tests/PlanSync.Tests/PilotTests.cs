@@ -3,6 +3,7 @@ using System.Net;
 using PlanSync.Contracts;
 using PlanSync.Modules.Decisions;
 using PlanSync.Modules.Graph;
+using PlanSync.Modules.Progress;
 using PlanSync.Tests.Support;
 using PlanSync.TeamsSdkHost;
 using PlanSync.TeamsSdkHost.Flow;
@@ -226,6 +227,33 @@ public class PilotTests
         Assert.Equal(PilotAdmission.NotTriggered, admitted.Admission);
         Assert.Equal((0, 0, 0), (pilot.Threads.ReadCount, pilot.Graph.Requests.Count, pilot.Transport.Replies.Count));
         Assert.Contains("notTriggered=1", pilot.Runner.Counters.Snapshot(), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task The_progress_plan_is_built_in_the_turn_only_for_a_message_that_will_be_analysed()
+    {
+        await using Pilot pilot = new(LaunchPlanDocxBuilder.CreateBytes());
+        pilot.SetThread(ThreadA);
+        RecordingProgressPlan plan = new();
+        int built = 0;
+        IProgressPlan Build()
+        {
+            built++;
+            return plan;
+        }
+
+        pilot.Runner.Admit(Incoming("A1", "A0", mention: false), Build);
+        pilot.Runner.Admit(Incoming("A2", "A0", mention: true, channelId: "channel-other"), Build);
+        Assert.Equal(0, built);
+
+        pilot.Runner.Admit(Incoming("A2", "A0", mention: true, senderObjectId: Sam), Build);
+        Assert.Equal(1, built); // in the turn, before the background run starts
+        await pilot.Queue.DrainAsync();
+
+        PilotRun run = Assert.Single(pilot.Runs);
+        Assert.Equal((FlowOutcome.Proposal, ProgressOutcome.Completed), (run.Outcome, run.Progress));
+        Assert.Equal("complete", plan.Operations[^1]);
+        Assert.Empty(pilot.Transport.Replies);
     }
 
     [Fact]

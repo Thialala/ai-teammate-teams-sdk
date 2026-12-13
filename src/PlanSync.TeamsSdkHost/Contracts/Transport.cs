@@ -41,6 +41,7 @@ public sealed record ProgressStep(
 /// <summary>
 /// Visible progress for ONE triggering message. Every step shown must correspond to real work.
 /// The plan must always end in exactly one terminal call: Complete, Stop or Fail (or be cancelled by the user's Stop).
+/// Any call may throw <see cref="ProgressStoppedException"/>: the plan is over (someone pressed Stop), nothing more may be sent.
 /// </summary>
 public interface IProgressPlan
 {
@@ -49,7 +50,8 @@ public interface IProgressPlan
     Task UpdateAsync(IReadOnlyList<ProgressStep> steps, CancellationToken ct);
 
     /// <summary>Ends the plan with the final answer (the indicator turns into "Completed steps").</summary>
-    Task CompleteAsync(ReplyPayload finalAnswer, CancellationToken ct);
+    /// <returns>The ID of the posted answer (it becomes the card ID of a proposal).</returns>
+    Task<string> CompleteAsync(ReplyPayload finalAnswer, CancellationToken ct);
 
     /// <summary>Nothing to propose: the indicator disappears silently.</summary>
     Task StopAsync(CancellationToken ct);
@@ -57,3 +59,10 @@ public interface IProgressPlan
     /// <summary>A processing error occurred: no plan may stay orphaned.</summary>
     Task FailAsync(CancellationToken ct);
 }
+
+/// <summary>
+/// Teams refused a progress update because the plan is already over: usually someone pressed Stop
+/// (HTTP 409 <c>PlanConflict</c>). The rule: stop the work, publish nothing, never retry.
+/// </summary>
+public sealed class ProgressStoppedException(Exception? inner = null)
+    : Exception("The progress plan was stopped (Teams answered PlanConflict). Nothing more is sent for this message.", inner);

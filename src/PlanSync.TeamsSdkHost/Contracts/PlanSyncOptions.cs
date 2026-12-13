@@ -68,6 +68,13 @@ public sealed class PlanSyncOptions
     /// <summary>Work waiting for a busy thread beyond this number is dropped (counted). Threads never wait for each other.</summary>
     public int MaxQueuedRunsPerThread { get; set; } = 8;
 
+    /// <summary>
+    /// P7: show the Teams progress indicator (plans and steps, public preview) under a mention. When false, or when Teams
+    /// refuses the indicator, the answer lists the same three steps in its text instead (the single fallback of guide §6).
+    /// The launch profile PlanSync-ProgressFallback turns it off to demonstrate that fallback.
+    /// </summary>
+    public bool NativeProgressEnabled { get; set; } = true;
+
     /// <summary>The pilot binding: which tenant, team and channel the agent may look at (and, from P6, which plan).</summary>
     public PlanBindingOptions Binding { get; set; } = new();
 

@@ -146,10 +146,14 @@ internal static class SocketHost
                 SdkThreadReplyTransport.ForSdk(teamsApp, appId),
                 TimeProvider.System,
                 run => ThreadDecisionHandler.LogRun(logger, run));
-            ThreadDecisionHandler.Register(teamsApp, appId, runner, logger, TimeProvider.System);
+            ThreadDecisionHandler.Register(teamsApp, appId, runner, options.NativeProgressEnabled, logger, TimeProvider.System);
             logger.LogInformation(
                 "[pilot] PlanSync pilot is ON: mention-only, proposal-only (text, no write). A mention in the bound channel reads "
                 + "that thread and the bound plan file, then proposes the differences in the same thread or stays silent.");
+            logger.LogInformation(
+                options.NativeProgressEnabled
+                    ? "[pilot] Progress: native Teams steps under the mention (public preview); if Teams refuses them, the answer lists them."
+                    : "[pilot] Progress: native steps OFF (PlanSync:NativeProgressEnabled=false); the answer lists the three steps.");
         }
 
         SocketLifecycleLogging.Attach(teamsApp, logger);

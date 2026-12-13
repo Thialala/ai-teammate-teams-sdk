@@ -1,5 +1,7 @@
 using Microsoft.Extensions.Logging;
 using Microsoft.Teams.Apps;
+using PlanSync.Contracts;
+using PlanSync.Modules.Progress;
 using PlanSync.Modules.Teams;
 using PlanSync.TeamsSdkHost.Flow;
 
@@ -10,10 +12,13 @@ namespace PlanSync.TeamsSdkHost;
 /// it decides, queues and returns, so the Activity is acknowledged at once. A proposal, if any, is posted later by the
 /// background run, under the root of the thread. Logs hold codes, counters, the thread tag and, for a trigger, the opaque
 /// activity ID. Never a text, an author or a plan value.
+/// P7: for a message that will be analysed, the progress plan is built here, from the turn's context; the background run
+/// drives it (<see cref="SdkProgressPlan"/>).
 /// </summary>
 internal static class ThreadDecisionHandler
 {
-    public static void Register(TeamsBotApplication app, string appId, ThreadDecisionRunner runner, ILogger logger, TimeProvider time)
+    public static void Register(
+        TeamsBotApplication app, string appId, ThreadDecisionRunner runner, bool nativeProgress, ILogger logger, TimeProvider time)
     {
         ActivityDeduplicator seen = new(time);
 
@@ -37,7 +42,8 @@ internal static class ThreadDecisionHandler
                 return Task.CompletedTask;
             }
 
-            PilotAdmissionReport admitted = runner.Admit(inbound.Message);
+            IncomingMessage message = inbound.Message;
+            PilotAdmissionReport admitted = runner.Admit(message, () => CreateProgress(context, message, nativeProgress));
             if (admitted.ThreadTag is null)
             {
                 logger.LogInformation(
@@ -54,6 +60,12 @@ internal static class ThreadDecisionHandler
         });
     }
 
+    /// <summary>The native indicator when it is enabled; otherwise a plan that makes the run list its steps in the answer.</summary>
+    private static IProgressPlan CreateProgress(Context<MessageActivity> context, IncomingMessage message, bool nativeProgress)
+        => nativeProgress
+            ? SdkProgressPlan.FromContext(context, message)
+            : new UnavailableProgressPlan("PlanSync:NativeProgressEnabled is false: the steps are listed in the answer.");
+
     /// <summary>What the background run reports once the flow has decided (or failed).</summary>
     public static void LogRun(ILogger logger, PilotRun run)
     {
@@ -66,7 +78,9 @@ internal static class ThreadDecisionHandler
         }
 
         logger.LogInformation(
-            "[pilot] Thread {Tag}: {Outcome} ({Reason}), changes={Changes}, {Seconds:0.0} s. Counters: {Counters}",
-            run.ThreadTag, run.Outcome, run.Reason, run.ChangeCount, run.Duration.TotalSeconds, run.Counters);
+            "[pilot] Thread {Tag}: {Outcome} ({Reason}), changes={Changes}, progress={Progress}{Issue}, {Seconds:0.0} s. Counters: {Counters}",
+            run.ThreadTag, run.Outcome, run.Reason, run.ChangeCount, run.Progress,
+            run.ProgressIssue is null ? string.Empty : $" ({run.ProgressIssue})",
+            run.Duration.TotalSeconds, run.Counters);
     }
 }

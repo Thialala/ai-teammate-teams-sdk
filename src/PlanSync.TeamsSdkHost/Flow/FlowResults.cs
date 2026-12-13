@@ -1,6 +1,7 @@
 using System.Collections.Immutable;
 using PlanSync.Contracts;
 using PlanSync.Modules.Approval;
+using PlanSync.Modules.Progress;
 
 namespace PlanSync.TeamsSdkHost.Flow;
 
@@ -30,6 +31,9 @@ public enum FlowReason
     AlreadyProposed,
     OldDecisionResurfacing,
 
+    /// <summary>Someone pressed Stop on the progress indicator: the run stopped and published nothing.</summary>
+    StoppedByUser,
+
     // Abstain
     ThreadNotReliable,
     PlanNotReadable,
@@ -46,11 +50,15 @@ public enum FlowReason
 
 /// <param name="Proposal">The proposal that was created (or that already existed, for <see cref="FlowReason.AlreadyProposed"/>).</param>
 /// <param name="InvalidatedProposalIds">The pending proposals this message made invalid.</param>
+/// <param name="Progress">How the progress indicator of this run ended (P7).</param>
+/// <param name="ProgressIssue">Why the native indicator was not available, as an exception type (degraded mode only).</param>
 public sealed record FlowResult(
     FlowOutcome Outcome,
     FlowReason Reason,
     ChangeProposal? Proposal = null,
-    ImmutableArray<string> InvalidatedProposalIds = default);
+    ImmutableArray<string> InvalidatedProposalIds = default,
+    ProgressOutcome Progress = ProgressOutcome.NotRequested,
+    string? ProgressIssue = null);
 
 public enum ApprovalOutcome
 {

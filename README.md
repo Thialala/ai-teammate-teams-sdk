@@ -6,7 +6,7 @@ Application « coéquipier » pour Microsoft Teams, en **C# / .NET 10**. Dans un
 
 ## État d'avancement
 
-> 📖 **Pour comprendre le code et les tests pas à pas :** [`docs/Guide-de-lecture-P1.md`](./docs/Guide-de-lecture-P1.md) (fondations), [`docs/Guide-de-lecture-P2.md`](./docs/Guide-de-lecture-P2.md) (cœur métier hors ligne), [`docs/Guide-de-lecture-P3.md`](./docs/Guide-de-lecture-P3.md) (connexion Teams), [`docs/Guide-de-lecture-P4.md`](./docs/Guide-de-lecture-P4.md) (lecture RSC d'un fil), [`docs/Guide-de-lecture-P5.md`](./docs/Guide-de-lecture-P5.md) (réponses différées dans le bon fil) puis [`docs/Guide-de-lecture-P6.md`](./docs/Guide-de-lecture-P6.md) (proposition sur mention, lecture du seul fichier du plan).
+> 📖 **Pour comprendre le code et les tests pas à pas :** [`docs/Guide-de-lecture-P1.md`](./docs/Guide-de-lecture-P1.md) (fondations), [`docs/Guide-de-lecture-P2.md`](./docs/Guide-de-lecture-P2.md) (cœur métier hors ligne), [`docs/Guide-de-lecture-P3.md`](./docs/Guide-de-lecture-P3.md) (connexion Teams), [`docs/Guide-de-lecture-P4.md`](./docs/Guide-de-lecture-P4.md) (lecture RSC d'un fil), [`docs/Guide-de-lecture-P5.md`](./docs/Guide-de-lecture-P5.md) (réponses différées dans le bon fil) puis [`docs/Guide-de-lecture-P6.md`](./docs/Guide-de-lecture-P6.md) (proposition sur mention, lecture du seul fichier du plan) et [`docs/Guide-de-lecture-P7.md`](./docs/Guide-de-lecture-P7.md) (étapes de progression).
 
 | Phase | Contenu | État |
 |---|---|---|
@@ -16,10 +16,11 @@ Application « coéquipier » pour Microsoft Teams, en **C# / .NET 10**. Dans un
 | P3 | Connexion Teams en Socket Mode, sonde de connectivité, échec d'authentification journalisé sans contenu | ✅ terminé : réponse visible dans un fil Teams, y compris après redémarrage ; échec d'authentification propre (ADR 0007) |
 | P4 | RSC : liste autorisée avant Graph, réception passive comptée, lecture racine + réponses, refus hors consentement | ✅ terminé avec deux réserves : réception passive, lecture de la racine et des réponses, et refus hors liste prouvés sur le tenant. Les refus côté Graph (équipe sans consentement, autre identité) ne sont pas prouvés (ADR 0008). |
 | P5 | Fils : réponse différée en L2 sous la bonne racine, adresse vérifiée, un traitement à la fois par fil, aucun mélange | ✅ terminé : sur le tenant, une mention en racine ou en réponse reçoit sa réponse en arrière-plan, sous la bonne racine, et Graph le vérifie ; deux fils ne se mélangent pas. La sérialisation de mentions rapprochées n'est prouvée que hors ligne (ADR 0009). La livraison après une reconnexion du Socket Mode a été prouvée en P6 (ADR 0010). Test UX Ignite reporté (proposé en P6b). |
-| **P6** | **Proposition en texte sur mention ; droit `read` sur le seul fichier du plan** | ✅ **terminé (382 tests)** : sur le tenant, le seul fichier du plan est lisible et son voisin invisible (`NotFound`) ; une mention propose les deux différences dans un vrai fil, avec l'extracteur à règles puis avec le modèle réel `gpt-4.1` ; sans mention, hors canal ou sans décision, rien (ADR 0010). |
-| P7 → P10 | Progression, approbation, mode passif, exploitation | à faire, une phase à la fois sur accord |
+| **P6** | **Proposition en texte sur mention ; droit `read` sur le seul fichier du plan** | ✅ **terminé** : sur le tenant, le seul fichier du plan est lisible et son voisin invisible (`NotFound`) ; une mention propose les deux différences dans un vrai fil, avec l'extracteur à règles puis avec le modèle réel `gpt-4.1` ; sans mention, hors canal ou sans décision, rien (ADR 0010). |
+| **P7** | **Étapes de progression sur une mention ; Stop respecté ; un seul repli** | 🟡 **prouvé hors ligne (408 tests)** : trois étapes liées au vrai travail, une seule fin par traitement, Stop à tout moment sans rien publier, repli unique qui liste les étapes dans la réponse (ADR 0011). **Preuve sur le tenant à faire, sur accord.** |
+| P8 → P10 | Approbation et écriture, mode passif, exploitation | à faire, une phase à la fois sur accord |
 
-Aucun appel cloud n'est fait par défaut : l'application démarre en `Transport=Disabled`, ne se connecte à rien, n'écrit rien. Depuis P6, **le pilote branche le cœur métier sur Teams** (profils `PlanSync-Socket` et `PlanSync-LiveModel`) : mention seulement, proposition en texte seulement, aucune écriture. Il refuse de démarrer tant que la liaison (canal **et** fichier du plan) et la confirmation d'audience manquent. Trois profils de diagnostic se connectent aussi à Teams, chacun pour une seule vérification :
+Aucun appel cloud n'est fait par défaut : l'application démarre en `Transport=Disabled`, ne se connecte à rien, n'écrit rien. Depuis P6, **le pilote branche le cœur métier sur Teams** (profils `PlanSync-Socket` et `PlanSync-LiveModel`) : mention seulement, proposition en texte seulement, aucune écriture. Depuis P7, une mention affiche les trois étapes de progression natives de Teams pendant le traitement. Il refuse de démarrer tant que la liaison (canal **et** fichier du plan) et la confirmation d'audience manquent. Trois profils de diagnostic se connectent aussi à Teams, chacun pour une seule vérification :
 - `PlanSync-Probe` répond à une @mention par un texte fixe ;
 - `PlanSync-RscCheck` relit le fil mentionné par Graph et ne répond que par des comptes ;
 - `PlanSync-ThreadCheck` répond 5 s plus tard, en arrière-plan, sous la racine du fil mentionné, puis vérifie sa place par Graph.
@@ -39,7 +40,7 @@ Aucun appel cloud n'est fait par défaut : l'application démarre en `Transport=
 | `src/PlanSync.TeamsSdkHost/Decisions/` | `PlanSync.Modules.Decisions` | Extraction de candidats (MAF + Foundry, ou extracteur à règles hors ligne) et comparaison typée en C#. |
 | `src/PlanSync.TeamsSdkHost/PlanDocument/` | `PlanSync.Modules.PlanDocument` | Lecture/écriture du tableau Word (Open XML). |
 | `src/PlanSync.TeamsSdkHost/Approval/` | `PlanSync.Modules.Approval` | Propositions, approbateurs, expiration, unicité de l'écriture. |
-| `src/PlanSync.TeamsSdkHost/Progress/` | `PlanSync.Modules.Progress` | Indicateur de progression natif Teams et son repli en carte. |
+| `src/PlanSync.TeamsSdkHost/Progress/` | `PlanSync.Modules.Progress` | Les trois étapes de progression natives de Teams (`DecisionProgress`, `SdkProgressPlan`) et leur repli unique : les étapes listées dans la réponse. |
 | `src/PlanSync.TeamsSdkHost/Flow/` | `PlanSync.TeamsSdkHost.Flow` | **Chef d'orchestre** (hôte) : enchaîne les modules dans l'ordre sûr. `ThreadDecisionFlow` (message → proposition), `ThreadDecisionRunner` (le pilote : tri dans le tour, flux en arrière-plan), `ApprovalFlow` (clic → écriture) et `ThreadWorkQueue` (un traitement à la fois par fil, en arrière-plan). Seul endroit qui connaît tous les modules. |
 | `src/PlanSync.TeamsSdkHost/` (fichiers à la racine) | `PlanSync.TeamsSdkHost` | Hôte : choisit le mode de livraison (Socket ou HTTPS), assemble les modules (`PilotSetup`, `GraphPlanDocumentStore`) et porte les commandes d'opérateur (`graph-check`, `plan-check`, `model-check`). |
 | `tests/PlanSync.Tests/` | `PlanSync.Tests` | Tests xUnit ; `Support/` contient le Word synthétique, les faux (fil, Word, transport, modèle, horloge) et le banc d'essai. |
@@ -59,7 +60,7 @@ Règles de dépendance (vérifiées par `ArchitectureTests`) : un module n'utili
 ## Commandes
 
 ```powershell
-# Compiler et lancer tous les tests (hors ligne, aucun cloud) : 382 tests
+# Compiler et lancer tous les tests (hors ligne, aucun cloud) : 408 tests
 dotnet test PlanSync.slnx
 
 # Seulement les 27 cas de recette hors ligne
@@ -86,6 +87,7 @@ Les fichiers de `benchmark/` sont versionnés et immuables : en cas de perte, `g
 Les profils suivants se connectent à Teams ou s'y préparent :
 - `PlanSync-Socket` : **le pilote** (P6), avec l'extracteur **à règles** (aucun coût de modèle ; le journal le signale) ;
 - `PlanSync-LiveModel` : le même pilote avec le **modèle réel** Foundry (votre connexion Azure CLI par défaut, ou une clé d'API si `PlanSync:Model:Authentication=ApiKey`) ; c'est aussi le profil de `model-check` ;
+- `PlanSync-ProgressFallback` : le pilote à règles **sans** l'indicateur natif (`PlanSync__NativeProgressEnabled=false`), pour montrer le repli : la réponse liste les étapes (P7) ;
 - `PlanSync-Probe` : Socket Mode + sonde de connectivité (P3) ;
 - `PlanSync-RscCheck` : Socket Mode + vérification de lecture RSC (P4) ;
 - `PlanSync-ThreadCheck` : Socket Mode + vérification des réponses différées dans le bon fil (P5) ;
@@ -97,6 +99,14 @@ Commandes d'opérateur (une action, des codes et des comptes, puis fin ; aucune 
 - `model-check` appelle le modèle réel sur deux fils **synthétiques** de la recette (P6, profil `PlanSync-LiveModel`).
 
 Ne les lancez que sur accord, avec les identifiants dans `dotnet user-secrets` (voir « Secrets »). `PlanSync-Offline` ne se connecte à rien.
+
+## Ce que couvrent les tests de P7
+
+| Fichier de test | Ce qu'il garantit |
+|---|---|
+| `ProgressTests` | **Séquence** exacte sur le fil A : départ, trois mises à jour, réponse qui clôt le plan ; versions +1 par changement. **Vrai travail** : au moment de chaque appel, les compteurs (fil, plan, modèle) montrent que l'étape affichée correspond au travail en cours. **Fins** : fil B → arrêt sans message ; plan illisible → erreur ; fil illisible → aucun appel ; sans mention → aucun appel et réponse simple. **Stop** à chacun des cinq moments : rien publié, aucune proposition en attente, plus aucun appel, et le modèle n'est pas appelé si Stop arrive avant la comparaison. **Repli** : départ refusé, indicateur désactivé, mise à jour en échec → une seule réponse qui liste les étapes terminées. Réponse finale en échec → rien republié autrement. Erreur inattendue → l'indicateur est fermé. **SDK** : route du plan liée au canal et au message déclencheur ; traduction des états ; sources refusées sur une étape non terminée ; `PlanConflictException` → Stop. |
+| `PilotTests` | (ajout) Le plan de progression est créé **dans le tour**, et seulement pour un message qui sera analysé. |
+| `SdkSurfaceTests` | (ajout) Constructeur `Plan(ApiClient, String, String)`, `Context<T>.Api`, `CompleteAsync` → `SendActivityResponse`, `PlanConflictException : HttpRequestException`. |
 
 ## Ce que couvrent les tests de P6
 
