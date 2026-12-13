@@ -1,17 +1,18 @@
 # Guide de lecture — ce qui a été construit en P5
 
-*Version du 13/12/2026. Ce guide décrit ce qui existe dans le dépôt après P5 (réponses différées dans le bon fil). Lisez d'abord [`Guide-de-lecture-P4.md`](./Guide-de-lecture-P4.md) (lecture RSC d'un fil). Décisions et preuves : [`adr/0009-thread-replies.md`](./adr/0009-thread-replies.md).*
+*Version du 13/12/2026. Ce guide décrit ce qui existe dans le dépôt après P5 (réponses différées dans le bon fil), y compris les preuves obtenues sur le tenant de test. Lisez d'abord [`Guide-de-lecture-P4.md`](./Guide-de-lecture-P4.md) (lecture RSC d'un fil). Décisions et preuves : [`adr/0009-thread-replies.md`](./adr/0009-thread-replies.md).*
 
 ## 1. Où on en est, honnêtement
 
-| Prouvé hors ligne (tests) | Pas encore prouvé |
-|---|---|
-| Une adresse incomplète (pas de racine, pas de canal…) ou un `conversation.id` complet est **refusé** avant tout envoi | La même chose **sur le tenant** : profil `PlanSync-ThreadCheck`, sur votre accord (§6) |
-| Une réponse différée part vers le canal, la racine **et l'adresse de service de son propre fil** | Que l'identifiant renvoyé par Teams soit celui que Graph liste (la vérification de place le dira) |
-| Une clé d'idempotence = une publication, jamais pour un autre fil | Cartes, progression, clic et carte partagée dans le fil (P7, P8) |
-| Un traitement à la fois par fil, plusieurs fils en parallèle, sans mélange (8 fils × 25 travaux) | Test UX Ignite (« P5b ») : exige un appel réel au modèle |
-| Aucun code ayant accès au SDK Teams n'appelle `SendAsync` | |
-| 344 tests, dont 27 dans `ThreadTransportTests` | |
+| Prouvé sur le tenant de test | Prouvé hors ligne seulement (tests) | Pas encore prouvé |
+|---|---|---|
+| Mention dans un **message racine** → réponse **5 s plus tard**, depuis l'arrière-plan, **sous la racine** ; Graph la retrouve parmi les réponses (`placement=UnderTheRoot`) | Une adresse incomplète ou un `conversation.id` complet est **refusé** avant tout envoi | Que l'hôte reçoive encore les messages **après une reconnexion** du Socket Mode (voir ci-dessous) |
+| Mention dans une **réponse** → réponse sous la **même** racine | Une clé d'idempotence = une publication, jamais pour un autre fil | Cartes, progression, clic et carte partagée dans le fil (P7, P8) |
+| Deux fils : tags différents, numérotation propre à chaque fil, aucun mélange | Deux mentions rapprochées d'un fil traitées **une par une** ; fils entrelacés (8 fils × 25 travaux) | Test UX Ignite (« P5b ») : reporté à P6 |
+| Mention dans un autre canal → `OutOfScope (WrongChannel)`, aucune réponse | Aucun code ayant accès au SDK Teams n'appelle `SendAsync` | |
+| L'identifiant renvoyé par Teams est celui que Graph liste | 344 tests, dont 27 dans `ThreadTransportTests` | |
+
+**Constat à suivre.** Après la troisième réponse, les trois régions du Socket Mode se sont reconnectées d'elles-mêmes. Ensuite, l'hôte n'a plus rien reçu, alors que des mentions ont été envoyées deux fois. Soit ces messages sont tombés pendant la coupure (le Socket Mode ne relivre jamais), soit les sockets « prêtes » ne recevaient plus rien. C'est à vérifier au début de P6 (ADR 0009).
 
 ## 2. Le chemin d'une @mention, du tour à la réponse différée
 
@@ -74,7 +75,7 @@ dotnet test PlanSync.slnx --filter "FullyQualifiedName~ArchitectureTests"
 
 Pour voir un garde-fou fonctionner, remplacez temporairement la ligne `ThreadReplyAddressCheck.EnsureReplyable(target, appId);` de `SdkThreadReplyTransport.ReplyAsync` par `_ = appId;` (la supprimer seule ne compile pas : les avertissements sont des erreurs). 8 tests échouent : les 7 cas de `A_broken_address_is_refused_before_anything_is_sent` et `A_refused_address_is_reported_and_nothing_is_posted_or_read`. Remettez la ligne ensuite.
 
-## 6. Expérience avec le tenant (sur votre accord)
+## 6. Expérience avec le tenant (faite le 13/12/2026, sur votre accord)
 
 Une seule instance, démarrée **avant** toute mention : un message envoyé pendant que l'hôte est arrêté n'est jamais relivré.
 
@@ -90,7 +91,9 @@ dotnet run --project src/PlanSync.TeamsSdkHost --launch-profile PlanSync-ThreadC
 | 4 | Nouveau fil B avec @mention, puis une @mention dans A juste après | B reçoit « reply 1 » avec un **autre tag** ; A continue sa numérotation ; aucun message hors de son fil |
 | 5 | @mention dans un **autre** canal | `OutOfScope (WrongChannel)`, aucune réponse |
 
-Les résultats seront consignés dans l'ADR 0009.
+Résultat : étapes 1, 2, 4 (fil B) et 5 réussies, toutes avec `placement=UnderTheRoot` ; étapes 3 et 4 (mention dans A après B) non reçues par l'hôte. Le détail est dans l'ADR 0009.
+
+Conseil pratique : une @mention valide est le nom **choisi dans la liste** qui s'affiche quand on tape `@` ; il apparaît surligné. Le texte « @PlanSync » tapé à la main n'est pas une mention.
 
 ## 7. Vocabulaire
 

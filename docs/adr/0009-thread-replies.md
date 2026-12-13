@@ -1,6 +1,6 @@
 # ADR 0009 — Réponses différées dans le bon fil (P5)
 
-**Statut :** accepté. **Code et tests hors ligne terminés ; preuve sur le tenant à faire** (étape soumise à votre accord, voir en bas).
+**Statut :** accepté. **Critère de P5 atteint sur le tenant de test, avec une réserve** : la réponse différée en L2 sous la bonne racine, vérifiée par Graph, et la séparation de deux fils sont prouvées. La sérialisation de mentions rapprochées dans un même fil n'est prouvée que hors ligne (voir en bas).
 
 ## Contexte
 Critère de P5 (guide, tableau des phases) : *toute réponse en L2 sous la bonne racine ; aucun mélange ; refus sûr si racine absente*. Le prompt ajoute :
@@ -68,13 +68,39 @@ En P3 et P4, toutes les réponses partaient **pendant** le tour (`ctx.ReplyAsync
 
 ## Ce que P5 ne couvre pas encore (prompt, items 6 à 8)
 - **Cartes, progression, clic de bouton et mise à jour de la carte partagée** : leur place dans le fil sera prouvée avec les phases qui les créent (P7, P8). Le transport refuse aujourd'hui les cartes plutôt que de les envoyer sans preuve.
-- **Test UX Ignite (item 8)** : résumé d'un fil synthétique, carte d'actions collaborative, action d'un autre utilisateur, mise à jour de la carte et accusé de réception **ciblé**. Le résumé exige un **appel réel au modèle**, donc votre accord explicite. Il est séparé de P5 (« P5b ») et reste derrière `UxSmokeTestEnabled` (faux par défaut).
+- **Test UX Ignite (item 8)** : résumé d'un fil synthétique, carte d'actions collaborative, action d'un autre utilisateur, mise à jour de la carte et accusé de réception **ciblé**. Le résumé exige un **appel réel au modèle**, donc votre accord explicite. Il est séparé de P5 (« P5b »), **reporté à P6**, et reste derrière `UxSmokeTestEnabled` (faux par défaut).
 - **Deux utilisateurs distincts** : la vérification de P5 ne dépend pas de l'auteur ; ce point compte pour l'approbation (P8).
 
 ## Question ouverte, tranchée par la preuve réelle
-L'identifiant renvoyé par Teams après `ReplyAsync` (`SendActivityResponse.Id`) est-il le même que l'identifiant du message dans Graph ? La documentation ne le dit pas. La vérification de place le révélera :
+L'identifiant renvoyé par Teams après `ReplyAsync` (`SendActivityResponse.Id`) est-il le même que l'identifiant du message dans Graph ? La documentation ne le dit pas. La vérification de place devait le révéler :
 - `UnderTheRoot` → oui, et la place est prouvée par Graph ;
 - `NotFoundUnderTheRoot` alors que la réponse est visible au bon endroit → les identifiants diffèrent, et la vérification devra comparer autrement.
 
+**Réponse : oui.** Les trois réponses publiées sur le tenant ont été retrouvées par Graph parmi les réponses de leur racine (`placement=UnderTheRoot`), dès la première lecture. L'identifiant renvoyé par le SDK sert donc directement à vérifier la place d'une réponse.
+
 ## Preuves obtenues sur le tenant de test
-*À faire, sur votre accord : profil `PlanSync-ThreadCheck`, plan de test dans [`Guide-de-lecture-P5.md`](../Guide-de-lecture-P5.md), §6.*
+
+Profil `PlanSync-ThreadCheck`, 13/12/2026, une seule instance, canal pilote. Les tags et les numéros viennent des journaux, qui ne contiennent ni texte ni auteur.
+
+| Étape (guide P5, §6) | Journal | Résultat |
+|---|---|---|
+| 5. @mention dans un **autre canal** de l'équipe | `OutOfScope (WrongChannel)` | ✅ aucune réponse, rien en file |
+| 1. Nouveau message racine (fil A) avec @mention | fil `a25317` : `reply 1 (mention in the root) Replied, placement=UnderTheRoot` | ✅ déclencheur en **L1**, réponse en **L2** sous la racine, envoyée en arrière-plan |
+| 2. Réponse dans le fil A avec @mention | fil `a25317` : `reply 2 (mention in a reply) Replied, placement=UnderTheRoot` | ✅ déclencheur en **L2**, réponse sous la **même** racine ; numérotation suivie dans le fil |
+| 4a. Nouveau fil B avec @mention | fil `c8c382` : `reply 1 (mention in the root) Replied, placement=UnderTheRoot` | ✅ autre tag, numérotation **propre** au fil B : aucun mélange avec A |
+| 3. Deux @mentions rapides dans le fil A | **aucune Activity reçue** | ❌ non prouvé |
+| 4b. @mention dans A juste après une mention dans B | **aucune Activity reçue** | ❌ non prouvé |
+
+Autres constats :
+- Aucun refus d'adresse, aucun échec d'envoi, aucune erreur de file.
+- Juste après la réponse du fil B, les trois régions du Socket Mode (`amer`, `emea`, `apac`) se sont **reconnectées** d'elles-mêmes. À partir de ce moment, l'hôte n'a plus reçu **aucune** Activity : ni mention, ni message passif, ni doublon. Pourtant, les étapes 3 et 4b ont été envoyées deux fois dans Teams. Une seule instance tournait (vérifié dans la liste des processus).
+
+## Ce qui n'est PAS prouvé (à ce stade)
+- **La sérialisation en réel** (étapes 3 et 4b) : deux mentions rapprochées dans un fil, et deux fils entrelacés. Elle est prouvée **hors ligne** (`ThreadTransportTests` : ordre, un travail à la fois, 8 fils × 25 travaux sans chevauchement), pas sur le tenant.
+- **La livraison après une reconnexion du Socket Mode.** Deux explications sont possibles, et rien ne permet encore de trancher :
+  - les messages ont été envoyés pendant une coupure, et le Socket Mode ne relivre jamais (constaté en P3) ;
+  - les sockets se disent prêtes (`Aggregate status: Ready`) mais ne reçoivent plus rien.
+
+  Le second cas serait grave : PlanSync deviendrait muet sans le savoir. **À vérifier au début de la preuve réelle de P6** : redémarrer l'hôte, envoyer une mention, attendre une reconnexion, puis envoyer une autre mention. Ce point concerne aussi l'exploitation (P10) : le mode HTTPS, prévu pour la production, n'a pas ce problème de socket.
+- Cartes, progression, clic et carte partagée dans le fil : P7, P8.
+- Test UX Ignite (« P5b ») : reporté à P6, qui branchera de toute façon le modèle réel (décision du 13/12/2026).
