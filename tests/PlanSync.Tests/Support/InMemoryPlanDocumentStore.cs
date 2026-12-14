@@ -29,6 +29,15 @@ public sealed class InMemoryPlanDocumentStore : IPlanDocumentStore
     /// <summary>Runs just before the service checks the version, to simulate someone saving the file at the worst moment.</summary>
     public Action? BeforeWrite { get; set; }
 
+    /// <summary>
+    /// When set, the next write does NOT touch the file and returns this outcome instead (NotWritten, Unknown...): what the
+    /// real store reports when the service was unreachable or its answer was lost.
+    /// </summary>
+    public DocumentWriteOutcome? NextWriteOutcome { get; set; }
+
+    /// <summary>Where people open the file (Graph webUrl).</summary>
+    public static readonly Uri WebUrl = new("https://contoso.sharepoint.com/sites/launch/Shared%20Documents/Launch%20plan.docx");
+
     public byte[] Bytes { get { lock (gate) { return [.. bytes]; } } }
 
     /// <summary>Someone edits the file in Word: new content, new version.</summary>
@@ -46,7 +55,7 @@ public sealed class InMemoryPlanDocumentStore : IPlanDocumentStore
         Interlocked.Increment(ref reads);
         lock (gate)
         {
-            return Task.FromResult(PlanTableReader.Read(bytes, binding.DriveId, binding.ItemId, $"v{version}"));
+            return Task.FromResult(PlanTableReader.Read(bytes, binding.DriveId, binding.ItemId, $"v{version}") with { WebUrl = WebUrl });
         }
     }
 
@@ -57,6 +66,12 @@ public sealed class InMemoryPlanDocumentStore : IPlanDocumentStore
 
         lock (gate)
         {
+            if (NextWriteOutcome is { } forced)
+            {
+                NextWriteOutcome = null;
+                return Task.FromResult(new DocumentWriteResult(forced, null));
+            }
+
             if (IsProtected)
             {
                 return Task.FromResult(new DocumentWriteResult(DocumentWriteOutcome.Refused, null));
@@ -82,7 +97,7 @@ public sealed class InMemoryPlanDocumentStore : IPlanDocumentStore
 
             version++;
             Interlocked.Increment(ref writes);
-            return Task.FromResult(new DocumentWriteResult(DocumentWriteOutcome.Written, $"v{version}"));
+            return Task.FromResult(new DocumentWriteResult(DocumentWriteOutcome.Written, $"v{version}", $"{version}.0"));
         }
     }
 }

@@ -38,8 +38,10 @@ public sealed record PlanField(string Key, string Label, string RawValue);
 /// The model never provides any of this.
 /// </summary>
 /// <param name="VersionId">SharePoint version label or eTag, whichever the store exposes.</param>
+/// <param name="WebUrl">Where people open the file (Graph <c>webUrl</c>), shown by Review and after an update. Null when unknown.</param>
 public sealed record PlanDocumentSnapshot(
     string DriveId,
     string ItemId,
     string VersionId,
-    ImmutableArray<PlanField> Fields);
+    ImmutableArray<PlanField> Fields,
+    Uri? WebUrl = null);

@@ -11,7 +11,8 @@ namespace PlanSync.TeamsSdkHost;
 
 /// <summary>
 /// P6: what the pilot needs before it may listen, and how its parts are put together.
-/// The pilot is the real <see cref="ThreadDecisionFlow"/>, mention-only, proposal-only (text, no card, no write).
+/// The pilot is the real <see cref="ThreadDecisionFlow"/>, mention-only. From P8 it posts a proposal card; Approve writes
+/// only when <c>PlanSync:WritesEnabled</c> is on and the clicker is a configured approver.
 /// </summary>
 internal static class PilotSetup
 {
@@ -47,9 +48,17 @@ internal static class PilotSetup
             problems.Add("The pilot is mention-only: keep PlanSync:RequireMention=true and PlanSync:PassiveProcessingEnabled=false (passive mode is P9).");
         }
 
-        if (options.WritesEnabled)
+        // P8: writing is allowed only with named approvers, each an Entra object ID (a GUID), never a name or an email.
+        IReadOnlyList<string> approvers = options.Binding.CleanApproverObjectIds();
+        if (approvers.Any(id => !Guid.TryParseExact(id, "D", out _)))
         {
-            problems.Add("PlanSync:WritesEnabled must stay false: the pilot only proposes (writing to the plan is P8).");
+            problems.Add("PlanSync:Binding:ApproverObjectIds must hold Entra object IDs (GUIDs such as 00000000-0000-0000-0000-000000000000).");
+        }
+        else if (options.WritesEnabled && approvers.Count == 0)
+        {
+            problems.Add(
+                "PlanSync:Binding:ApproverObjectIds must name at least one approver (Entra object ID, user-secrets) "
+                + "when PlanSync:WritesEnabled is true.");
         }
 
         if (options.UxSmokeTestEnabled)
@@ -123,8 +132,10 @@ internal static class PilotSetup
     /// <summary>
     /// Assembles the pilot from its parts. Every part is an interface or a plain object, so the tests build the same
     /// chain with a fake Graph and a recording transport.
+    /// Messages and card clicks share ONE proposal store and ONE work queue: a click is applied in the thread's queue,
+    /// after any analysis already running there, and sees the proposals that analysis made.
     /// </summary>
-    public static ThreadDecisionRunner CreateRunner(
+    public static PilotRunners CreateRunner(
         PlanSyncOptions options,
         PlanBinding binding,
         ThreadWorkQueue queue,
@@ -133,14 +144,23 @@ internal static class PilotSetup
         IDecisionExtractor extractor,
         IThreadReplyTransport transport,
         TimeProvider time,
-        Action<PilotRun> onRun)
+        Action<PilotRun> onRun,
+        Action<CardRun>? onCardRun = null)
     {
         ThreadAnalysisStep analysis = new(options, threads, extractor, time);
 
-        // In memory, like everything else in the pilot: a restart forgets pending proposals (they cannot be approved before P8).
+        // In memory, like everything else in the pilot: a restart forgets pending proposals (a click on them is answered "expired").
         ProposalStore proposals = new(time, options.ProposalTimeToLive);
 
         ThreadDecisionFlow flow = new(options, binding, analysis, documents, proposals, transport);
-        return new ThreadDecisionRunner(binding, options, queue, flow, time, onRun);
+        ApprovalFlow approvals = new(options, binding, analysis, documents, proposals, transport, time);
+        ReviewFlow reviews = new(analysis, proposals, transport);
+
+        return new PilotRunners(
+            new ThreadDecisionRunner(binding, options, queue, flow, time, onRun),
+            new CardActionRunner(binding, queue, approvals, reviews, time, onCardRun ?? (_ => { })));
     }
 }
+
+/// <summary>The pilot's two entry points: messages (mentions) and card clicks (Review changes, Approve).</summary>
+internal sealed record PilotRunners(ThreadDecisionRunner Messages, CardActionRunner Cards);

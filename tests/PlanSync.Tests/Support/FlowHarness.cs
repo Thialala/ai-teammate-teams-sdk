@@ -26,7 +26,8 @@ public sealed class FlowHarness
 
         ThreadAnalysisStep analysis = new(options, Threads, Extractor, Clock);
         Decisions = new ThreadDecisionFlow(options, binding, analysis, Documents, Proposals, Transport);
-        Approvals = new ApprovalFlow(options, binding, analysis, Documents, Proposals, Transport);
+        Approvals = new ApprovalFlow(options, binding, analysis, Documents, Proposals, Transport, Clock);
+        Reviews = new ReviewFlow(analysis, Proposals, Transport);
     }
 
     public PlanSyncOptions Options { get; }
@@ -48,6 +49,8 @@ public sealed class FlowHarness
     public ThreadDecisionFlow Decisions { get; }
 
     public ApprovalFlow Approvals { get; }
+
+    public ReviewFlow Reviews { get; }
 
     /// <summary>Calls the real app would make to Graph: thread reads, document reads, document writes.</summary>
     public int GraphCalls => Threads.ReadCount + Documents.ReadCount + Documents.WriteCount;
@@ -71,7 +74,12 @@ public sealed class FlowHarness
 
     public Task<ApprovalResult> ApproveAsync(CardClick click) => Approvals.ApproveAsync(click, CancellationToken.None);
 
-    /// <summary>The click a person makes on the card of <paramref name="proposal"/>, in the thread where the card lives.</summary>
+    public Task<ReviewResult> ReviewAsync(CardClick click) => Reviews.ReviewAsync(click, CancellationToken.None);
+
+    /// <summary>
+    /// The click a person makes on the ORIGINAL card of <paramref name="proposal"/>, in the thread where the card lives.
+    /// The display name is only shown on the approved card.
+    /// </summary>
     public static CardClick ClickOn(ChangeProposal proposal, string? by = Approver)
-        => new(proposal.ProposalId, proposal.Thread.Key, by);
+        => new(proposal.ProposalId, proposal.Thread.Key, by, proposal.CardId, by is null ? null : $"Person {by}");
 }

@@ -12,6 +12,7 @@ namespace PlanSync.Contracts;
 /// One entry "messageId=revision" for every source and confirmation message, so an edit or a deletion invalidates the proposal.
 /// </param>
 /// <param name="ChangeSetKey">Canonical fingerprint of the changes AND the document version, used to suppress duplicates.</param>
+/// <param name="DocumentUrl">Where people open the plan (from the snapshot the proposal was made against). Null when unknown.</param>
 public sealed record ChangeProposal(
     string ProposalId,
     ThreadAddress Thread,
@@ -23,7 +24,8 @@ public sealed record ChangeProposal(
     ImmutableArray<PlanChange> Changes,
     string ChangeSetKey,
     DateTimeOffset CreatedAt,
-    DateTimeOffset ExpiresAt);
+    DateTimeOffset ExpiresAt,
+    Uri? DocumentUrl = null);
 
 /// <summary>Life cycle of a proposal. Only <see cref="Pending"/> can move to <see cref="Applying"/>, and only once.</summary>
 public enum ProposalState

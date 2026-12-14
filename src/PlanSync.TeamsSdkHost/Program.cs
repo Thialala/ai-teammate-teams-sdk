@@ -24,6 +24,7 @@ PlanSyncOptions options = bootstrap.GetSection(PlanSyncOptions.SectionName).Get<
 //   graph-check (P4)  read one thread through Graph            see GraphReadCheckCommand
 //   plan-check  (P6)  read the bound plan file through Graph   see PlanCheckCommand
 //   model-check (P6)  two real model calls on synthetic data   see ModelCheckCommand
+//   write-check (P8)  prove the write grant and its guards     see WriteCheckCommand
 switch (args)
 {
     case [GraphReadCheckCommand.Name, ..]:
@@ -32,6 +33,8 @@ switch (args)
         return await PlanCheckCommand.RunAsync(args[1..], options);
     case [ModelCheckCommand.Name, ..]:
         return await ModelCheckCommand.RunAsync(args[1..], options, bootstrap[ModelOptions.ApiKeySetting]);
+    case [WriteCheckCommand.Name, ..]:
+        return await WriteCheckCommand.RunAsync(args[1..], options);
 }
 
 switch (options.Transport)

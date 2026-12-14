@@ -70,8 +70,10 @@ internal static class SocketHost
         // The Graph clients and the per-thread work queue live as long as the host. Disposing the queue at the end
         // cancels the background work still running and drops what is still waiting. File downloads get their own
         // client: it never follows a redirect by itself, so the Graph token cannot leave Graph (see GraphFileReader).
+        // Uploads (P8) also get their own client: it never carries the Graph token (see GraphFileWriter).
         using HttpClient graphHttp = GraphThreadReader.CreateHttpClient();
         using HttpClient fileHttp = GraphFileReader.CreateHttpClient();
+        using HttpClient uploadHttp = GraphFileWriter.CreateUploadHttpClient();
         await using ThreadWorkQueue threadQueue = new(
             options.MaxQueuedRunsPerThread,
             (thread, e) => logger.LogError(
@@ -136,20 +138,27 @@ internal static class SocketHost
             PlanBinding binding = options.Binding.ToPlanBinding()!;
             BotGraphTokenSource graphTokens = BotGraphTokenSource.FromServices(host.Services, tenantId);
 
-            ThreadDecisionRunner runner = PilotSetup.CreateRunner(
+            PilotRunners pilot = PilotSetup.CreateRunner(
                 options,
                 binding,
                 threadQueue,
                 new GraphThreadReader(graphHttp, graphTokens, options.Window),
-                new GraphPlanDocumentStore(new GraphFileReader(fileHttp, graphTokens)),
+                new GraphPlanDocumentStore(new GraphFileReader(fileHttp, graphTokens), new GraphFileWriter(graphHttp, uploadHttp, graphTokens)),
                 PilotSetup.CreateExtractor(options, modelApiKey, logger),
                 SdkThreadReplyTransport.ForSdk(teamsApp, appId),
                 TimeProvider.System,
-                run => ThreadDecisionHandler.LogRun(logger, run));
-            ThreadDecisionHandler.Register(teamsApp, appId, runner, options.NativeProgressEnabled, logger, TimeProvider.System);
+                run => ThreadDecisionHandler.LogRun(logger, run),
+                run => CardActionHandler.LogRun(logger, run));
+            ThreadDecisionHandler.Register(teamsApp, appId, pilot.Messages, options.NativeProgressEnabled, logger, TimeProvider.System);
+            CardActionHandler.Register(teamsApp, appId, pilot.Cards, logger, TimeProvider.System);
             logger.LogInformation(
-                "[pilot] PlanSync pilot is ON: mention-only, proposal-only (text, no write). A mention in the bound channel reads "
-                + "that thread and the bound plan file, then proposes the differences in the same thread or stays silent.");
+                "[pilot] PlanSync pilot is ON: mention-only. A mention in the bound channel reads that thread and the bound plan "
+                + "file, then posts a proposal card in the same thread or stays silent.");
+            logger.LogInformation(
+                options.WritesEnabled
+                    ? "[pilot] Writes: ON for {Approvers} approver(s). Approve replaces the plan's values once, after the last checks."
+                    : "[pilot] Writes: OFF (PlanSync:WritesEnabled=false). Approve is shown disabled; Review changes works. {Approvers} approver(s) configured.",
+                binding.ApproverObjectIds.Length);
             logger.LogInformation(
                 options.NativeProgressEnabled
                     ? "[pilot] Progress: native Teams steps under the mention (public preview); if Teams refuses them, the answer lists them."

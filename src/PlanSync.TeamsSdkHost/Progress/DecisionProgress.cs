@@ -43,7 +43,7 @@ public enum ProgressOutcome
 ///   - a step ID never changes; its version goes up by exactly 1 each time it changes; one update at a time (awaited);
 ///   - Stop pressed by a person (<see cref="ProgressStoppedException"/>): nothing more is sent, the flow is told to stop;
 ///   - the native indicator fails for another reason: it is closed if it can be, and the run continues WITHOUT it.
-///     The answer then lists the three steps in its text (<see cref="WithStepsIfDegraded"/>). Never three chat messages.
+///     The answer (the proposal card) then lists the three steps (<see cref="ListedSteps"/>). Never three chat messages.
 /// </summary>
 public sealed class DecisionProgress
 {
@@ -187,6 +187,11 @@ public sealed class DecisionProgress
             Outcome = ProgressOutcome.StoppedByUser;
             throw;
         }
+        catch (ProgressCardRefusedException)
+        {
+            // Teams refused the card itself (nothing was posted) and the plan is still open: the flow closes it in text.
+            throw;
+        }
         catch
         {
             // The answer may or may not exist. It is NOT sent another way: a blind second post could duplicate it.
@@ -197,19 +202,13 @@ public sealed class DecisionProgress
     }
 
     /// <summary>
-    /// The answer as posted WITHOUT the native indicator: in degraded mode the completed steps are listed under it, in the same
-    /// message. Otherwise (indicator shown, or no progress asked for) the answer is returned unchanged.
+    /// The steps to list IN the answer: the completed ones in degraded mode (the native indicator was not available),
+    /// nothing otherwise (the indicator showed them, or no progress was asked for). Never three chat messages.
     /// </summary>
-    public ReplyPayload WithStepsIfDegraded(ReplyPayload answer)
-    {
-        if (Outcome != ProgressOutcome.Degraded)
-        {
-            return answer;
-        }
-
-        IEnumerable<string> done = steps.Where(s => s.State == StepState.Completed).Select(s => $"✓ {s.Title}");
-        return answer with { Text = string.Join('\n', [answer.Text, string.Empty, "Steps:", .. done]) };
-    }
+    public IReadOnlyList<string> ListedSteps
+        => Outcome == ProgressOutcome.Degraded
+            ? [.. steps.Where(s => s.State == StepState.Completed).Select(s => s.Title)]
+            : [];
 
     private ProgressStep Change(int index, StepState state)
         => steps[index] = steps[index] with { State = state, Version = steps[index].Version + 1 };

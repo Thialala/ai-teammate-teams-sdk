@@ -109,7 +109,8 @@ public sealed class ProposalStore(TimeProvider time, TimeSpan timeToLive)
                 Changes: changes,
                 ChangeSetKey: changeSetKey,
                 CreatedAt: now,
-                ExpiresAt: now + timeToLive);
+                ExpiresAt: now + timeToLive,
+                DocumentUrl: plan.WebUrl);
 
             entries[proposal.ProposalId] = new Entry(proposal);
             return new Registration(RegistrationOutcome.Created, proposal, pending?.Proposal);
@@ -250,8 +251,9 @@ public sealed class ProposalStore(TimeProvider time, TimeSpan timeToLive)
     }
 
     /// <summary>
-    /// After a write, every other pending proposal made against the same file is stale (the file changed).
-    /// This is what prevents a lost update when two threads proposed changes against the same version.
+    /// After a write, every other pending proposal made against the same file is stale (the file changed): its card is
+    /// closed at once. A proposal already being applied is not touched here; its own write is refused by the document
+    /// store, which writes one file at a time and checks the version first.
     /// </summary>
     public IReadOnlyList<ChangeProposal> InvalidateOthersOnSameDocument(string appliedProposalId)
     {

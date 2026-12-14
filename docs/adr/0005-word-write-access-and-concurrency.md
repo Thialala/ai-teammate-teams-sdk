@@ -1,6 +1,6 @@
 # ADR 0005 — Écriture du fichier Word : accès, protection et concurrence
 
-**Statut :** accepté comme **garde-fou** (P1). L'écriture réelle reste **non démontrée** jusqu'à P8.
+**Statut :** accepté comme **garde-fou** (P1). **Mis en œuvre hors ligne en P8a** (ADR 0012 : session d'envoi avec `If-Match`, relecture en cas d'issue incertaine, commande `write-check` pour les trois preuves de la décision 2). L'écriture réelle reste **non démontrée** tant que les preuves P8c ne sont pas faites sur le tenant.
 
 ## Constat documentaire (Microsoft Graph, vérifié le 12/12/2026)
 - La page « Upload small files » (`PUT /content`) liste, en mode application, `Files.ReadWrite.All` (puis `Sites.ReadWrite.All`). La page `createUploadSession` liste `Sites.ReadWrite.All`. **`Files.SelectedOperations.Selected` n'est listée sur aucune des deux.** La page « selected permissions » indique qu'elle se comporte comme `Files.ReadWrite.All` mais pour un seul fichier : plausible, non garanti pour ces opérations.

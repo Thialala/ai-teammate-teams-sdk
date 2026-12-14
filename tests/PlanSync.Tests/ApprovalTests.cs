@@ -36,8 +36,11 @@ public class ApprovalTests
     private static Registration Create(ProposalStore store, string root = "A0", string key = "key-1", PlanDocumentSnapshot? plan = null)
         => store.TryCreate(Address(root), plan ?? Plan, Changes, Window, key);
 
-    private static CardClick Click(ChangeProposal proposal, string? by = Approver, ThreadKey? thread = null)
-        => new(proposal.ProposalId, thread ?? proposal.Thread.Key, by);
+    private static CardClick Click(ChangeProposal proposal, string? by = Approver, ThreadKey? thread = null, string? card = null)
+        => new(proposal.ProposalId, thread ?? proposal.Thread.Key, by, card ?? proposal.CardId);
+
+    /// <summary>The proposal once its card is in the thread (the verifier needs the original card's message ID).</summary>
+    private static ChangeProposal OnCard(ChangeProposal proposal) => proposal with { CardId = "card-1" };
 
     // ---- ProposalStore: creation -----------------------------------------------------------------
 
@@ -226,7 +229,7 @@ public class ApprovalTests
     public void An_approver_clicking_in_the_right_thread_is_allowed()
     {
         ProposalStore store = NewStore();
-        ChangeProposal proposal = Create(store).Proposal;
+        ChangeProposal proposal = OnCard(Create(store).Proposal);
 
         Assert.Equal(
             ClickVerdict.Allowed,
@@ -240,7 +243,7 @@ public class ApprovalTests
     public void Only_a_named_approver_can_approve(string? clicker)
     {
         ProposalStore store = NewStore();
-        ChangeProposal proposal = Create(store).Proposal;
+        ChangeProposal proposal = OnCard(Create(store).Proposal);
 
         Assert.Equal(
             ClickVerdict.NotAnApprover,
@@ -250,7 +253,7 @@ public class ApprovalTests
     [Fact]
     public void Approver_ids_are_compared_without_regard_to_case()
     {
-        ChangeProposal proposal = Create(NewStore()).Proposal;
+        ChangeProposal proposal = OnCard(Create(NewStore()).Proposal);
 
         Assert.Equal(
             ClickVerdict.Allowed,
@@ -261,7 +264,7 @@ public class ApprovalTests
     public void A_click_from_another_thread_is_refused_even_for_an_approver()
     {
         ProposalStore store = NewStore();
-        ChangeProposal proposal = Create(store, root: "A0").Proposal;
+        ChangeProposal proposal = OnCard(Create(store, root: "A0").Proposal);
         ThreadKey otherThread = Address("B0").Key;
 
         Assert.Equal(ClickVerdict.WrongThread, ClickVerifier.VerifyApprove(Binding, proposal, ProposalState.Pending, Click(proposal, thread: otherThread)));
@@ -272,7 +275,27 @@ public class ApprovalTests
     public void An_unknown_proposal_is_inert()
         => Assert.Equal(
             ClickVerdict.UnknownProposal,
-            ClickVerifier.VerifyApprove(Binding, null, null, new CardClick("nope", Address().Key, Approver)));
+            ClickVerifier.VerifyApprove(Binding, null, null, new CardClick("nope", Address().Key, Approver, "card-1")));
+
+    [Theory]
+    [InlineData("card-2")] // the same button data, copied into another message of the same thread
+    [InlineData(null)] // Teams said nothing about which message was clicked
+    public void Only_the_original_card_counts_even_in_the_right_thread(string? clickedCard)
+    {
+        ChangeProposal proposal = OnCard(Create(NewStore()).Proposal);
+        CardClick click = Click(proposal) with { CardMessageId = clickedCard };
+
+        Assert.Equal(ClickVerdict.WrongCard, ClickVerifier.VerifyApprove(Binding, proposal, ProposalState.Pending, click));
+        Assert.Equal(ClickVerdict.WrongCard, ClickVerifier.VerifyReview(proposal, click));
+    }
+
+    [Fact]
+    public void A_proposal_whose_card_was_never_posted_cannot_be_clicked()
+    {
+        ChangeProposal proposal = Create(NewStore()).Proposal; // no CardId yet
+
+        Assert.Equal(ClickVerdict.WrongCard, ClickVerifier.VerifyApprove(Binding, proposal, ProposalState.Pending, Click(proposal, card: "card-1")));
+    }
 
     [Theory]
     [InlineData(ProposalState.Expired, ClickVerdict.Expired)]
@@ -281,7 +304,7 @@ public class ApprovalTests
     [InlineData(ProposalState.Invalidated, ClickVerdict.NotPending)]
     public void A_proposal_that_is_no_longer_pending_cannot_be_approved(ProposalState state, ClickVerdict expected)
     {
-        ChangeProposal proposal = Create(NewStore()).Proposal;
+        ChangeProposal proposal = OnCard(Create(NewStore()).Proposal);
 
         Assert.Equal(expected, ClickVerifier.VerifyApprove(Binding, proposal, state, Click(proposal)));
     }
@@ -289,7 +312,7 @@ public class ApprovalTests
     [Fact]
     public void A_non_approver_learns_nothing_about_the_state_of_a_proposal()
     {
-        ChangeProposal proposal = Create(NewStore()).Proposal;
+        ChangeProposal proposal = OnCard(Create(NewStore()).Proposal);
 
         Assert.All(
             new[] { ProposalState.Expired, ProposalState.Applied, ProposalState.Invalidated },
@@ -299,7 +322,7 @@ public class ApprovalTests
     [Fact]
     public void Review_needs_only_the_right_thread()
     {
-        ChangeProposal proposal = Create(NewStore()).Proposal;
+        ChangeProposal proposal = OnCard(Create(NewStore()).Proposal);
 
         Assert.Equal(ClickVerdict.Allowed, ClickVerifier.VerifyReview(proposal, Click(proposal, by: Other)));
     }

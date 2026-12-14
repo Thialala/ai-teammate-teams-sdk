@@ -1,9 +1,15 @@
 using System.Reflection;
+using System.Text.Json;
+using System.Text.Json.Nodes;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Teams.Apps;
 using Microsoft.Teams.Core.Hosting;
+using PlanSync.Contracts;
+using PlanSync.Modules.Approval;
+using PlanSync.Modules.Progress;
+using PlanSync.Modules.Teams;
 using PlanSync.TeamsSdkHost;
 
 namespace PlanSync.Tests;
@@ -121,6 +127,44 @@ public class SdkSurfaceTests
         // Private acknowledgment to the clicker only, and update of the shared (public) card.
         Assert.Contains(FindMethods(AppsAssembly, "WithRecipient"), m => m.GetParameters().Any(p => p.ParameterType == typeof(bool)));
         Assert.NotEmpty(FindMethods(AppsAssembly, "UpdateActivityAsync"));
+    }
+
+    [Fact]
+    public void The_shared_card_is_updated_through_the_api_client_of_the_thread_region()
+    {
+        // SdkThreadReplyTransport.ForSdk: app.Api.ForServiceUrl(serviceUrl).Conversations.UpdateActivityAsync(channel, message, input, null, ct)
+        Type api = FindType("ApiClient");
+        AssertMethod(api, "ForServiceUrl", "Uri");
+        Type conversations = api.GetProperty("Conversations")!.PropertyType;
+        Assert.Contains(
+            conversations.GetMethods().Where(m => m.Name == "UpdateActivityAsync"),
+            m => m.GetParameters() is [{ ParameterType.Name: "String" }, { ParameterType.Name: "String" }, { ParameterType.Name: "TeamsActivityInput" }, _, { ParameterType.Name: "CancellationToken" }]);
+    }
+
+    [Fact]
+    public void A_card_goes_to_teams_as_one_adaptive_card_attachment_holding_exactly_our_json()
+    {
+        ReplyPayload card = new("Launch plan updates", """{"type":"AdaptiveCard","version":"1.5","body":[{"type":"TextBlock","text":"Launch plan updates"}]}""");
+
+        foreach (MessageActivityInput message in new[] { SdkThreadReplyTransport.ToMessage(card), SdkProgressPlan.ToMessage(card) })
+        {
+            using JsonDocument json = JsonDocument.Parse(message.ToJson());
+            JsonElement attachment = Assert.Single(json.RootElement.GetProperty("attachments").EnumerateArray());
+            Assert.Equal("application/vnd.microsoft.card.adaptive", attachment.GetProperty("contentType").GetString());
+            Assert.True(JsonNode.DeepEquals(JsonNode.Parse(card.AdaptiveCardJson!), JsonNode.Parse(attachment.GetProperty("content").GetRawText())));
+            Assert.False(json.RootElement.TryGetProperty("text", out _)); // the card alone
+        }
+    }
+
+    [Fact]
+    public void A_click_is_answered_with_a_message_for_the_clicker_only()
+    {
+        InvokeResponse response = AdaptiveCardResponse.CreateMessageResponse(ProposalText.OnlyApprovers, 200);
+
+        Assert.Equal(200, response.Status);
+        using JsonDocument body = JsonDocument.Parse(JsonSerializer.Serialize(response.Body));
+        Assert.Equal("application/vnd.microsoft.activity.message", body.RootElement.GetProperty("type").GetString());
+        Assert.Equal(ProposalText.OnlyApprovers, body.RootElement.GetProperty("value").GetString());
     }
 
     [Fact]

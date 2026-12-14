@@ -2,6 +2,8 @@
 #pragma warning disable ExperimentalTeamsPlan
 
 using System.Collections.Immutable;
+using System.Net;
+using System.Text.Json;
 using Microsoft.Teams.Apps;
 using Microsoft.Teams.Apps.Schema.Entities;
 using Microsoft.Teams.Core;
@@ -77,17 +79,33 @@ public sealed class SdkProgressPlan : IProgressPlan
 
     public async Task<string> CompleteAsync(ReplyPayload finalAnswer, CancellationToken ct)
     {
-        if (finalAnswer.AdaptiveCardJson is not null)
+        SendActivityResponse? response = null;
+        try
         {
-            throw new NotSupportedException("A card closes the plan from P8 on (CompleteAsync with a full message).");
+            await GuardAsync(async () => response = await plan.CompleteAsync(ToMessage(finalAnswer), ct));
+        }
+        catch (HttpRequestException e) when (finalAnswer.AdaptiveCardJson is not null && e.StatusCode == HttpStatusCode.BadRequest)
+        {
+            // Teams did not take the card as the plan's answer. Nothing was posted: the caller closes the plan in text,
+            // then posts the card in the thread (Flow/ThreadDecisionFlow.CompleteWithCardAsync).
+            throw new ProgressCardRefusedException(e);
         }
 
-        SendActivityResponse? response = null;
-        MessageActivityInput answer = new MessageActivityInput().WithText(finalAnswer.ForTeams, TextFormats.ExtendedMarkdown);
-        await GuardAsync(async () => response = await plan.CompleteAsync(answer, ct));
         return string.IsNullOrEmpty(response?.Id)
             ? throw new InvalidOperationException("Teams accepted the answer but returned no message ID: its place cannot be verified.")
             : response.Id;
+    }
+
+    /// <summary>The answer as Teams receives it: the card alone, or the escaped text (same rules as the reply transport).</summary>
+    internal static MessageActivityInput ToMessage(ReplyPayload content)
+    {
+        if (content.AdaptiveCardJson is null)
+        {
+            return new MessageActivityInput().WithText(content.ForTeams, TextFormats.ExtendedMarkdown);
+        }
+
+        using JsonDocument card = JsonDocument.Parse(content.AdaptiveCardJson);
+        return new MessageActivityInput().WithAdaptiveCardAttachment(card.RootElement.Clone(), null);
     }
 
     public Task StopAsync(CancellationToken ct) => GuardAsync(() => plan.StopAsync(ct));

@@ -227,6 +227,23 @@ public class ProgressTests
     }
 
     [Fact]
+    public async Task When_Teams_refuses_the_card_as_the_answer_the_plan_closes_in_text_and_the_card_follows_once()
+    {
+        FlowHarness harness = WithThreadA();
+        RecordingProgressPlan plan = new RecordingProgressPlan().FailOn("complete", new ProgressCardRefusedException());
+
+        FlowResult result = await Run(harness, plan);
+
+        Assert.Equal(FlowOutcome.Proposal, result.Outcome);
+        Assert.Equal(["complete", "complete"], plan.Operations[^2..]); // the card was refused, nothing was posted; then text
+        Assert.Equal(ProposalText.Announcement(2), plan.Calls[^1].Text);
+        SentReply card = Assert.Single(harness.Transport.Replies);
+        Assert.NotNull(card.Payload.AdaptiveCardJson);
+        Assert.Equal(result.Proposal!.ProposalId, card.IdempotencyKey);
+        Assert.Equal("message-1", result.Proposal.CardId); // clicks are checked against the card, not against the text
+    }
+
+    [Fact]
     public async Task An_answer_that_fails_with_the_plan_is_never_posted_another_way()
     {
         FlowHarness harness = WithThreadA();

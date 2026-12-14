@@ -78,9 +78,23 @@ public enum DocumentWriteOutcome
 
     /// <summary>Protected, locked or no access: the app stays proposal-only.</summary>
     Refused,
+
+    /// <summary>
+    /// The replacement did not happen, and a read PROVES the file is unchanged (for example the service was unreachable).
+    /// Nothing is retried automatically; an approver may click again.
+    /// </summary>
+    NotWritten,
+
+    /// <summary>
+    /// The replacement may or may not have happened, and reading the file could not tell. Nothing is retried: a person
+    /// checks the file's version history.
+    /// </summary>
+    Unknown,
 }
 
-public sealed record DocumentWriteResult(DocumentWriteOutcome Outcome, string? NewVersionId);
+/// <param name="NewVersionId">The version (eTag) produced by the write. Only for <see cref="DocumentWriteOutcome.Written"/>.</param>
+/// <param name="VersionLabel">The version people see in the file's history ("3.0"), when the service shows it to the app.</param>
+public sealed record DocumentWriteResult(DocumentWriteOutcome Outcome, string? NewVersionId, string? VersionLabel = null);
 
 /// <summary>
 /// Reads and replaces the ONE bound Word document. The real implementation uses Graph with a token limited to that
@@ -95,8 +109,10 @@ public interface IPlanDocumentStore
     /// Changes ONLY the listed value cells, in one replacement, and only if the file is still at
     /// <paramref name="expectedVersionId"/>. The version check must be enforced by the service, not by a prior read.
     /// A refusal (stale version, changed values, protected or locked file, unsafe edit) must be RETURNED as a
-    /// <see cref="DocumentWriteOutcome"/> other than <see cref="DocumentWriteOutcome.Written"/>, not thrown: an exception
-    /// after the write has started leaves the proposal "Applying" with an unknown outcome, and it is then never retried automatically.
+    /// <see cref="DocumentWriteOutcome"/> other than <see cref="DocumentWriteOutcome.Written"/>, not thrown. When the outcome
+    /// of the replacement is uncertain, the store reconciles by READING the file (never by sending again) and returns
+    /// <see cref="DocumentWriteOutcome.Written"/>, <see cref="DocumentWriteOutcome.NotWritten"/> or
+    /// <see cref="DocumentWriteOutcome.Unknown"/>. An exception after the write has started is treated as Unknown.
     /// </summary>
     Task<DocumentWriteResult> ReplaceValuesAsync(
         PlanBinding binding,

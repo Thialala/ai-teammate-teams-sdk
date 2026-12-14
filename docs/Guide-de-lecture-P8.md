@@ -1,0 +1,113 @@
+# Guide de lecture — ce qui a été construit en P8a
+
+*Version du 14/12/2026. Ce guide décrit ce qui existe dans le dépôt après P8a : la carte de proposition, les boutons Review et Approve, et l'écriture gardée du plan, prouvés **hors ligne**. Lisez d'abord [`Guide-de-lecture-P7.md`](./Guide-de-lecture-P7.md) (étapes de progression). Décisions : [`adr/0012-card-approval-and-guarded-write.md`](./adr/0012-card-approval-and-guarded-write.md) et [`adr/0005-word-write-access-and-concurrency.md`](./adr/0005-word-write-access-and-concurrency.md).*
+
+## 1. Où on en est, honnêtement
+
+| Prouvé hors ligne (tests) | Pas encore prouvé sur le tenant |
+|---|---|
+| La réponse à une mention est une **carte** : tableau Change \| Current \| Proposed, Review, Approve (désactivé tant que les écritures le sont) | Le rendu réel de la carte, et `isEnabled=false` |
+| Un bouton ne porte que son verbe et l'identifiant opaque ; aucune valeur venue des gens ne devient Markdown | Que les clics arrivent par le Socket Mode, avec ou sans `replyChain` |
+| Un clic est lu dans l'Activity authentifiée ; non-approbateur, autre fil, autre carte, carte expirée → réponse privée, rien d'autre | Que la réponse privée et la mise à jour de la carte s'affichent comme prévu |
+| Approve : une seule écriture même avec 64 clics simultanés ; tout est revérifié avant d'écrire | Le droit `write` sur le seul fichier (P8c) |
+| Écriture : session d'envoi avec `If-Match`, `412` respecté, jeton jamais envoyé à l'URL d'envoi, issue incertaine tranchée par relecture | La fenêtre entre l'ouverture de la session et l'envoi (`write-check --race`) |
+| Review : publiée une fois, dans le fil, sur les messages tels qu'ils sont maintenant ; message modifié → proposition fermée | La lecture de l'historique des versions avec ce droit |
+
+491 tests passent (77 de plus qu'à la fin de P7, en comptant les nouveaux cas des fichiers existants). **Aucune action n'a encore été faite sur le tenant pour P8** : elles suivent en P8b, P8c et P8d, chacune sur votre accord.
+
+## 2. Le chemin d'un clic
+
+```
+Mention (P6-P7, inchangé jusqu'à la réponse)
+  └─ ThreadDecisionFlow.PublishAsync
+       ProposalCards.Proposal(proposal, CardStatus.Pending(writesEnabled), steps.ListedSteps)
+       la carte clôt le plan de progression ; son identifiant de message est enregistré (ChangeProposal.CardId)
+
+Clic sur un bouton (Activity "invoke", adaptiveCard/action)
+  └─ CardActionHandler                           DANS LE TOUR :
+       1. ActivityDeduplicator                    déjà vue → « Your selection was already received. »
+       2. InboundCardActionReader.Read            verbe, proposition, tenant, équipe, canal, racine, carte, personne
+                                                  rejet → « This action is not available here. »
+       3. CardActionRunner.Handle
+            liste autorisée                       hors canal lié → même réponse, la proposition n'est pas cherchée
+            Approve → ApprovalFlow.Claim          vérifie (fil, carte, approbateur, état), écritures ?, réserve
+            Review  → ReviewFlow.Request          vérifie (fil, carte), une revue par proposition
+            ThreadWorkQueue.Enqueue               file pleine → réservation rendue, « busy »
+       4. AdaptiveCardResponse.CreateMessageResponse(texte, 200)   ← visible par le SEUL cliqueur
+
+  ThreadWorkQueue (même file que les mentions de CE fil)   EN ARRIÈRE-PLAN :
+       Approve : ApprovalFlow.ApplyAsync
+            carte « Applying » → relecture du plan → relecture du fil → nouvelle analyse
+            → GraphPlanDocumentStore.ReplaceValuesAsync (session If-Match, envoi, relecture si incertain)
+            → carte « Approved by … » → « Launch plan updated. » dans le fil
+       Review  : ReviewFlow.PostAsync
+            relecture du fil → preuves inchangées ? → carte de revue dans le fil
+       └─ journal, dans le tour : "[pilot] Card Approve in thread <tag>: Claimed (thread root from ReplyChain). Counters: …"
+          puis en arrière-plan : "[pilot] Thread <tag>: card Approve -> Written (approver p-1a2b3c), 2.4 s. Counters: …"
+```
+
+## 3. Ordre de lecture du code
+
+| # | Fichier | Ce qu'il apprend |
+|---|---|---|
+| 1 | `Contracts/CardClick.cs` | Le vocabulaire du clic : `CardProtocol` (verbes, clé `proposal`, format de l'identifiant), `CardVerb`, `CardAction`, `CardClick`. |
+| 2 | `Approval/ProposalCards.cs` | **Les trois cartes** et la règle `TextRun` / `TextBlock`. `CardStatus` et `CardPhase` : ce que voit tout le monde à chaque moment. |
+| 3 | `Approval/ClickVerifier.cs`, `Approval/ProposalText.cs` | Qui peut quoi (fil → carte → approbateur → état) et les phrases exactes, dont les refus privés. |
+| 4 | `Teams/InboundCardActionReader.cs` | Ce qu'on croit dans un clic (l'Activity) et ce qu'on n'en croit pas (tout le reste de la carte). |
+| 5 | `Flow/CardActionRunner.cs`, `CardActionHandler.cs` | Le tour du clic : réponse en millisecondes, travail en file, réservation rendue si la file refuse. |
+| 6 | `Flow/ApprovalFlow.cs` | **Le cœur de P8** : `Claim` puis `ApplyAsync` ; le tableau des issues ; « jamais deux écritures ». |
+| 7 | `Flow/ReviewFlow.cs` | Une revue en lecture seule, qui ferme la proposition si une preuve a changé. |
+| 8 | `GraphPlanDocumentStore.cs` | Un verrou par fichier → relire → modifier les seules cellules → envoyer → trancher une issue incertaine en relisant. |
+| 9 | `Graph/GraphFileWriter.cs` | Le seul code qui écrit : `createUploadSession` avec `If-Match`, `PUT` sans jeton, suppression de session. |
+| 10 | `Teams/SdkThreadReplyTransport.cs` (`UpdateAsync`, `ToMessage`), `Progress/SdkProgressPlan.cs` | Envoyer une carte, remplacer une carte, et le repli quand Teams refuse une carte comme clôture du plan. |
+| 11 | `PilotSetup.cs`, `SocketHost.cs` | Approbateurs (GUID), écritures activées seulement avec un approbateur, câblage des deux handlers. |
+| 12 | `WriteCheckCommand.cs` | La commande d'opérateur pour les preuves de l'ADR 0005. |
+
+Tests à lire ensuite : `CardTests` (cartes), `CardActionTests` (clic, lecture de l'Activity), `FlowTests` (fin du fichier : les issues d'Approve et de Review), `PlanWriteTests` (un faux SharePoint qui applique vraiment `If-Match`).
+
+## 4. Pourquoi ces choix (en une ligne chacun)
+
+- **Les valeurs restent sur le serveur** : une carte rejouée ou modifiée ne peut pas faire écrire autre chose que ce qui a été proposé.
+- **Le cliqueur vient de l'Activity, par son identifiant d'objet Entra** : un nom affiché peut être porté par deux personnes ; une adresse peut changer de titulaire.
+- **L'autorisation avant l'état** : un non-approbateur n'apprend pas si la proposition existe encore.
+- **Réponse privée tout de suite, travail en file** : Teams attend la réponse à un clic en quelques secondes, et une écriture ne doit jamais croiser un autre traitement du même fil.
+- **Tout est revérifié au clic** : entre la proposition et le clic, quelqu'un a pu modifier le plan, un message ou changer d'avis.
+- **`If-Match` sur la session d'envoi** : c'est le seul endroit où Graph documente une vérification de version côté service.
+- **Un verrou par fichier dans le store** : Graph vérifie la version à l'ouverture de la session ; sans verrou, deux approbations de deux fils pouvaient passer toutes les deux, et la seconde effaçait la première (trouvé par la revue de code).
+- **Le jeton Graph n'est jamais envoyé à l'URL d'envoi** : elle est pré-authentifiée et peut être hors de `graph.microsoft.com`.
+- **Une issue incertaine se tranche en lisant** : renvoyer à l'aveugle pourrait écrire deux fois, ou écraser une modification faite entre-temps.
+- **`Unknown` ne se réessaie jamais** : mieux vaut demander à une personne de regarder l'historique que risquer une seconde écriture.
+- **La version affichée est « au mieux »** : l'écriture est réussie même si l'historique est illisible.
+- **Review ne lit pas le plan** : elle montre des messages du fil et un lien, rien de plus ; elle ne cite jamais un message qui a changé.
+
+## 5. Expériences sans risque (aucun cloud)
+
+```powershell
+# Les tests de P8 seulement
+dotnet test PlanSync.slnx --filter "FullyQualifiedName~CardTests|FullyQualifiedName~CardActionTests|FullyQualifiedName~PlanWriteTests|FullyQualifiedName~FlowTests"
+```
+
+Pour voir la garde de version fonctionner, dans `GraphFileWriter.OpenSessionAsync`, mettez en commentaire la ligne `request.Headers.TryAddWithoutValidation("If-Match", ifMatch);` : deux tests de `PlanWriteTests` échouent (vérifié), car le faux SharePoint, comme le vrai, ouvre alors la session sans condition et laisse écraser une version plus récente. Remettez la ligne ensuite.
+
+Pour voir la règle « jamais deux écritures », regardez `A_card_that_cannot_be_updated_never_causes_a_second_write` dans `FlowTests` : la mise à jour de la carte échoue, l'écriture est quand même rapportée (`Written`, `CardUpdated=false`) et le compteur d'écritures reste à 1.
+
+## 6. Suite : les preuves sur le tenant (sur votre accord, une à la fois)
+
+| Étape | Ce qui change sur le tenant | Profil / commande | Attendu |
+|---|---|---|---|
+| **P8b** | rien (un faux approbateur dans vos user-secrets) | `PlanSync-Socket` | carte avec Approve désactivé ; Review publie la revue ; journal `thread root from …` |
+| **P8c** | le rôle de l'application sur le **seul** fichier du plan passe de `read` à `write` (vous le faites, retour arrière : repasser à `read`) | `write-check`, `--stale`, `--item <voisin>`, `--rewrite`, `--race <s>` | session ouverte ; `412` ; voisin refusé ; une version de plus, même contenu ; fenêtre mesurée |
+| **P8d** | votre identifiant d'objet comme approbateur | `PlanSync-Write` | carte « Approved by … », « Launch plan updated. » avec version et lien ; plan modifié à la main entre-temps → « The plan changed … » ; version précédente restaurable |
+
+Retour arrière à tout moment : le profil `PlanSync-Socket` (écritures désactivées) ou `PlanSync__WritesEnabled=false`.
+
+## 7. Vocabulaire
+
+- **`Action.Execute`** : le bouton d'Adaptive Card qui envoie un clic au bot (Activity `invoke`, nom `adaptiveCard/action`), avec un verbe et des données.
+- **Réponse d'invoke** : la réponse du bot au clic ; ici un message visible **par le seul cliqueur**.
+- **`UpdateActivity`** : le remplacement d'un message déjà publié ; ici, la carte change pour tout le monde.
+- **Réservation (`Applying`)** : l'état d'une proposition qu'un approbateur a prise ; personne d'autre ne peut l'appliquer.
+- **Session d'envoi** (`createUploadSession`) : une URL temporaire pour envoyer un fichier ; Graph vérifie `If-Match` en l'ouvrant.
+- **`eTag`** : l'identifiant de version technique d'un fichier ; il change à chaque enregistrement.
+- **Numéro de version** (« 2.0 ») : celui que les gens voient dans l'historique des versions de SharePoint.
+- **`NotWritten` / `Unknown`** : rien écrit, prouvé par une relecture / impossible de savoir ; dans le second cas, on ne réessaie jamais.

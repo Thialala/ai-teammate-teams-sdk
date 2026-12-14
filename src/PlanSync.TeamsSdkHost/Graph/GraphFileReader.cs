@@ -7,12 +7,13 @@ namespace PlanSync.Modules.Graph;
 
 /// <summary>The bytes of a file and the version they belong to.</summary>
 /// <param name="VersionId">The item's eTag, identical before and after the download.</param>
-public sealed record DownloadedFile(byte[] Content, string VersionId);
+/// <param name="WebUrl">Where people open the file (only an absolute https URL is kept).</param>
+public sealed record DownloadedFile(byte[] Content, string VersionId, Uri? WebUrl = null);
 
 /// <summary>
 /// Downloads ONE file through Microsoft Graph with the app's own token (P6: a read grant on that single file).
 /// <code>
-///   1. GET drives/{drive}/items/{item}?$select=id,eTag,size,file   a Word file? small enough? which version?
+///   1. GET drives/{drive}/items/{item}?$select=id,eTag,size,file,webUrl   a Word file? small enough? which version?
 ///   2. GET drives/{drive}/items/{item}/content                      Graph answers 302 with a pre-authenticated URL
 ///   3. GET (that URL)                                               the bytes; the Graph token is NOT sent there
 ///   4. GET drives/{drive}/items/{item}?$select=eTag                 still the same version? otherwise the bytes are not used
@@ -76,9 +77,11 @@ public sealed class GraphFileReader
 
         // 1. What is this item, and at which version?
         string version;
-        using (JsonDocument item = await GetJsonAsync($"{itemPath}?$select=id,eTag,size,file", token, ct))
+        Uri? webUrl;
+        using (JsonDocument item = await GetJsonAsync($"{itemPath}?$select=id,eTag,size,file,webUrl", token, ct))
         {
             version = CheckIsPlanFile(item.RootElement);
+            webUrl = WebUrlOf(item.RootElement);
         }
 
         // 2 and 3. The bytes.
@@ -93,8 +96,73 @@ public sealed class GraphFileReader
             }
         }
 
-        return new DownloadedFile(content, version);
+        return new DownloadedFile(content, version, webUrl);
     }
+
+    /// <summary>
+    /// Best effort (P8): the label of the newest version ("3.0"), as people see it in the file's version history.
+    /// Null when the app may not list the versions, or the answer is not a plain "major.minor" label. Never throws.
+    /// </summary>
+    public async Task<string?> TryReadVersionLabelAsync(string driveId, string itemId, CancellationToken ct)
+    {
+        try
+        {
+            string token = await tokens.GetAccessTokenAsync(ct);
+            string path = $"drives/{Uri.EscapeDataString(driveId)}/items/{Uri.EscapeDataString(itemId)}/versions?$select=id";
+            using JsonDocument versions = await GetJsonAsync(path, token, ct);
+            return NewestVersionLabel(versions.RootElement);
+        }
+        catch (Exception e) when (e is not OperationCanceledException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>The highest "major.minor" ID of a versions list (the order of the list is not relied on).</summary>
+    internal static string? NewestVersionLabel(JsonElement versions)
+    {
+        if (!versions.TryGetProperty("value", out JsonElement list) || list.ValueKind != JsonValueKind.Array)
+        {
+            return null;
+        }
+
+        (int Major, int Minor, string Label)? newest = null;
+        foreach (JsonElement version in list.EnumerateArray())
+        {
+            string? id = version.TryGetProperty("id", out JsonElement value) && value.ValueKind == JsonValueKind.String ? value.GetString() : null;
+            if (id is null || !TryParseLabel(id, out int major, out int minor))
+            {
+                continue;
+            }
+
+            if (newest is null || (major, minor).CompareTo((newest.Value.Major, newest.Value.Minor)) > 0)
+            {
+                newest = (major, minor, id);
+            }
+        }
+
+        return newest?.Label;
+    }
+
+    /// <summary>"3.0" → (3, 0). Anything else (letters, more parts, huge numbers) is not a version label.</summary>
+    private static bool TryParseLabel(string id, out int major, out int minor)
+    {
+        major = minor = 0;
+        string[] parts = id.Split('.');
+        return parts.Length == 2
+               && parts.All(p => p.Length is > 0 and <= 6 && p.All(char.IsAsciiDigit))
+               && int.TryParse(parts[0], out major)
+               && int.TryParse(parts[1], out minor);
+    }
+
+    /// <summary>The link shown to people. Missing or not https: no link (never an error).</summary>
+    private static Uri? WebUrlOf(JsonElement item)
+        => item.TryGetProperty("webUrl", out JsonElement value)
+           && value.ValueKind == JsonValueKind.String
+           && Uri.TryCreate(value.GetString(), UriKind.Absolute, out Uri? url)
+           && url.Scheme == Uri.UriSchemeHttps
+            ? url
+            : null;
 
     private async Task<JsonDocument> GetJsonAsync(string path, string token, CancellationToken ct)
     {

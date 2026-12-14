@@ -1,4 +1,3 @@
-using System.Collections.Immutable;
 using PlanSync.Contracts;
 using PlanSync.Modules.Approval;
 using PlanSync.Modules.Context;
@@ -7,17 +6,47 @@ using PlanSync.Modules.Decisions;
 namespace PlanSync.TeamsSdkHost.Flow;
 
 /// <summary>
-/// What happens when someone clicks a button of a proposal card.
+/// A verified Approve click whose proposal is now reserved (Applying) for this caller only.
+/// Only <see cref="ApprovalFlow.Claim"/> creates one: whoever holds it may run <see cref="ApprovalFlow.ApplyAsync"/>.
+/// </summary>
+public sealed class ApprovalClaim
+{
+    internal ApprovalClaim(ChangeProposal proposal, string? approverName, DateTimeOffset approvedAt)
+    {
+        Proposal = proposal;
+        ApproverName = approverName;
+        ApprovedAt = approvedAt;
+    }
+
+    public ChangeProposal Proposal { get; }
+
+    /// <summary>Shown on the card ("Approved by …"). Display only: the authorization used the Entra object ID.</summary>
+    public string? ApproverName { get; }
+
+    public DateTimeOffset ApprovedAt { get; }
+}
+
+/// <summary>The answer of <see cref="ApprovalFlow.Claim"/>: either a claim to apply, or why nothing happens.</summary>
+public sealed record ClaimResult(ApprovalClaim? Claim, ApprovalResult? Stop);
+
+/// <summary>
+/// What happens when someone clicks Approve on a proposal card.
 ///
-/// Approving is the ONLY way the Word document is ever written, and every step before the write can stop it:
-///
-///   1. verify the click       thread, named approver (Entra object ID), proposal still pending
-///   2. write switch           off => proposal-only, nothing else happens
-///   3. claim the proposal     atomic Pending -> Applying: exactly one caller continues
-///   4. last checks            same document version and values, same evidence, thread still supports the same changes
-///   5. write                  one replacement of the value cells, guarded by the version the proposal was based on
-///
-/// A failure before step 5 changes nothing. A failed reply after step 5 never triggers another write.
+/// Approving is the ONLY way the Word document is ever written, and every step before the write can stop it.
+/// Two parts, because Teams expects an answer to a click within seconds while the checks call Graph and the model:
+/// <code>
+///   Claim (in the click's turn, milliseconds, no Graph, no model)
+///     1. verify the click       thread, original card, named approver (Entra object ID), proposal still pending
+///     2. write switch           off => proposal-only, nothing else happens
+///     3. reserve the proposal   atomic Pending -> Applying: exactly one caller continues
+///   ApplyAsync (in the background, in the thread's queue)
+///     4. card "Applying"        for everyone, buttons removed
+///     5. last checks            same document version and values, same evidence, thread still supports the same changes
+///     6. write                  one replacement of the value cells, guarded by the version the proposal was based on
+///     7. card "Approved"        for everyone, then "Launch plan updated." in the thread
+/// </code>
+/// A failure before step 6 changes nothing. Updating the card or replying can fail: that is reported, and NEVER leads to
+/// another write.
 /// </summary>
 public sealed class ApprovalFlow(
     PlanSyncOptions options,
@@ -25,58 +54,76 @@ public sealed class ApprovalFlow(
     ThreadAnalysisStep analysis,
     IPlanDocumentStore documents,
     ProposalStore proposals,
-    IThreadReplyTransport transport)
+    IThreadReplyTransport transport,
+    TimeProvider time)
 {
-    public async Task<ApprovalResult> ApproveAsync(CardClick click, CancellationToken ct)
+    /// <summary>A card update after an error must not hang the thread's queue.</summary>
+    private static readonly TimeSpan CardUpdateTimeout = TimeSpan.FromSeconds(10);
+
+    /// <summary>Steps 1 to 3: synchronous and cheap, made in the click's turn.</summary>
+    public ClaimResult Claim(CardClick click)
     {
         ChangeProposal? proposal = proposals.Find(click.ProposalId);
         ClickVerdict verdict = ClickVerifier.VerifyApprove(binding, proposal, proposals.StateOf(click.ProposalId), click);
         if (verdict != ClickVerdict.Allowed)
         {
-            return new ApprovalResult(ApprovalOutcome.Refused, verdict);
+            return new ClaimResult(null, new ApprovalResult(ApprovalOutcome.Refused, verdict));
         }
 
         if (!options.WritesEnabled)
         {
-            return new ApprovalResult(ApprovalOutcome.WritesDisabled);
+            return new ClaimResult(null, new ApprovalResult(ApprovalOutcome.WritesDisabled));
         }
 
         // A duplicate delivery or a second approver arrives here too, and loses.
         if (!proposals.TryClaim(proposal!.ProposalId))
         {
-            return new ApprovalResult(ApprovalOutcome.Refused, ClickVerdict.NotPending);
+            return new ClaimResult(null, new ApprovalResult(ApprovalOutcome.Refused, ClickVerdict.NotPending));
         }
 
-        bool writeStarted = false;
-        try
-        {
-            ApprovalResult? stop = await CheckStillValidAsync(proposal, ct);
-            if (stop is not null)
-            {
-                return stop;
-            }
-
-            writeStarted = true;
-            return await WriteAsync(proposal, ct);
-        }
-        catch when (!writeStarted)
-        {
-            // Nothing was written, so the approver can simply try again. (After the write started, the outcome may be
-            // unknown: the proposal stays "Applying" and is never retried blindly.)
-            proposals.Release(proposal.ProposalId);
-            throw;
-        }
+        return new ClaimResult(new ApprovalClaim(proposal, click.ClickerName, time.GetUtcNow()), null);
     }
 
-    /// <summary>Read-only: shows the changes and the cited messages, but only inside the proposal's own thread.</summary>
-    public ReviewResult Review(CardClick click)
-    {
-        ChangeProposal? proposal = proposals.Find(click.ProposalId);
-        ClickVerdict verdict = ClickVerifier.VerifyReview(proposal, click);
+    /// <summary>The background work could not even start (queue full, host stopping): the reservation is given back.</summary>
+    public void Abandon(ApprovalClaim claim) => proposals.Release(claim.Proposal.ProposalId);
 
-        return verdict == ClickVerdict.Allowed
-            ? new ReviewResult(verdict, ProposalText.ChangeLines(proposal!.Changes), ProposalText.CitedMessageIds(proposal.Changes))
-            : new ReviewResult(verdict); // no data at all for a click that does not belong here
+    /// <summary>Steps 4 to 7, in the background.</summary>
+    public async Task<ApprovalResult> ApplyAsync(ApprovalClaim claim, CancellationToken ct)
+    {
+        ChangeProposal proposal = claim.Proposal;
+        await ShowAsync(proposal, CardStatus.Applying(), ct);
+
+        ApprovalResult? stop;
+        try
+        {
+            stop = await CheckStillValidAsync(proposal, ct);
+        }
+        catch (Exception e)
+        {
+            // Nothing was written, so the approver can simply try again.
+            proposals.Release(proposal.ProposalId);
+            if (e is not OperationCanceledException)
+            {
+                await ShowAfterErrorAsync(proposal, CardStatus.PendingAfterFailedCheck());
+            }
+
+            throw;
+        }
+
+        if (stop is not null)
+        {
+            await ShowAsync(proposal, CardAfter(stop), ct);
+            return stop;
+        }
+
+        return await WriteAsync(claim, ct);
+    }
+
+    /// <summary>Claim then apply, in one call (tests, and any caller without a Teams deadline).</summary>
+    public async Task<ApprovalResult> ApproveAsync(CardClick click, CancellationToken ct)
+    {
+        ClaimResult claimed = Claim(click);
+        return claimed.Claim is null ? claimed.Stop! : await ApplyAsync(claimed.Claim, ct);
     }
 
     private async Task<ApprovalResult?> CheckStillValidAsync(ChangeProposal proposal, CancellationToken ct)
@@ -137,38 +184,112 @@ public sealed class ApprovalFlow(
             : Invalidated(proposal, InvalidationReason.NoLongerSupported);
     }
 
-    private async Task<ApprovalResult> WriteAsync(ChangeProposal proposal, CancellationToken ct)
+    private async Task<ApprovalResult> WriteAsync(ApprovalClaim claim, CancellationToken ct)
     {
+        ChangeProposal proposal = claim.Proposal;
         PlanValueEdit[] edits = [.. proposal.Changes.Select(c => new PlanValueEdit(c.FieldKey, c.Current, c.Proposed))];
-        DocumentWriteResult write = await documents.ReplaceValuesAsync(binding, proposal.DocumentVersion, edits, ct);
+
+        DocumentWriteResult write;
+        try
+        {
+            write = await documents.ReplaceValuesAsync(binding, proposal.DocumentVersion, edits, ct);
+        }
+        catch (Exception e) when (e is not OperationCanceledException)
+        {
+            // The contract returns refusals; an exception here means nobody knows whether the file changed.
+            write = new DocumentWriteResult(DocumentWriteOutcome.Unknown, null);
+        }
 
         switch (write.Outcome)
         {
             case DocumentWriteOutcome.Written:
                 proposals.MarkApplied(proposal.ProposalId);
-                proposals.InvalidateOthersOnSameDocument(proposal.ProposalId);
-                return new ApprovalResult(ApprovalOutcome.Written, ConfirmationPosted: await TryConfirmAsync(proposal, ct));
+                IReadOnlyList<ChangeProposal> stale = proposals.InvalidateOthersOnSameDocument(proposal.ProposalId);
+                bool cardUpdated = await ShowAsync(proposal, CardStatus.Approved(claim.ApproverName, claim.ApprovedAt, write.VersionLabel), ct);
+                foreach (ChangeProposal other in stale)
+                {
+                    await ShowAsync(other, CardStatus.Closed(ProposalText.NoLongerValid(InvalidationReason.DocumentChanged)), ct);
+                }
+
+                bool confirmed = await TryConfirmAsync(proposal, write, ct);
+                return new ApprovalResult(ApprovalOutcome.Written, ConfirmationPosted: confirmed, CardUpdated: cardUpdated);
 
             case DocumentWriteOutcome.Refused:
-                return Invalidated(proposal, InvalidationReason.WriteRefused);
+                return await InvalidatedAsync(proposal, InvalidationReason.WriteRefused, ct);
+
+            case DocumentWriteOutcome.NotWritten:
+                // A read proved the file unchanged: the approver may click again (a human decision, not a blind retry).
+                proposals.Release(proposal.ProposalId);
+                await ShowAsync(proposal, CardStatus.PendingAfterFailedCheck(), ct);
+                return new ApprovalResult(ApprovalOutcome.NotVerifiable);
+
+            case DocumentWriteOutcome.Unknown:
+                // The proposal stays "Applying" for good: it is never retried. A person checks the version history.
+                await ShowAsync(proposal, CardStatus.Closed(ProposalText.OutcomeUncertain), ct);
+                return new ApprovalResult(ApprovalOutcome.Uncertain);
 
             default: // VersionConflict or CurrentValueMismatch: someone else changed the file after our check
-                return Invalidated(proposal, InvalidationReason.DocumentChanged);
+                return await InvalidatedAsync(proposal, InvalidationReason.DocumentChanged, ct);
         }
     }
 
     /// <summary>The document is already updated. If the confirmation cannot be posted, that is reported, never "fixed" by writing again.</summary>
-    private async Task<bool> TryConfirmAsync(ChangeProposal proposal, CancellationToken ct)
+    private async Task<bool> TryConfirmAsync(ChangeProposal proposal, DocumentWriteResult write, CancellationToken ct)
     {
         try
         {
-            await transport.ReplyAsync(proposal.Thread, new ReplyPayload(ProposalText.Updated), $"{proposal.ProposalId}:applied", ct);
+            ReplyPayload updated = ProposalCards.Updated(proposal.DocumentUrl, write.VersionLabel);
+            await transport.ReplyAsync(proposal.Thread, updated, $"{proposal.ProposalId}:applied", ct);
             return true;
         }
         catch (Exception e) when (e is not OperationCanceledException)
         {
             return false;
         }
+    }
+
+    /// <summary>Shows <paramref name="status"/> on the proposal's card, for everyone. Best effort: false when Teams refused.</summary>
+    private async Task<bool> ShowAsync(ChangeProposal proposal, CardStatus status, CancellationToken ct)
+    {
+        if (proposal.CardId is null)
+        {
+            return false;
+        }
+
+        try
+        {
+            await transport.UpdateAsync(proposal.Thread, proposal.CardId, ProposalCards.Proposal(proposal, status), ct);
+            return true;
+        }
+        catch (Exception e) when (e is not OperationCanceledException)
+        {
+            return false;
+        }
+    }
+
+    /// <summary>After an error the run's token may be unusable: the card gets its own short deadline.</summary>
+    private async Task ShowAfterErrorAsync(ChangeProposal proposal, CardStatus status)
+    {
+        using CancellationTokenSource timeout = new(CardUpdateTimeout);
+        try
+        {
+            await ShowAsync(proposal, status, timeout.Token);
+        }
+        catch (OperationCanceledException)
+        {
+            // Best effort only.
+        }
+    }
+
+    private static CardStatus CardAfter(ApprovalResult stop) => stop.Outcome == ApprovalOutcome.Invalidated
+        ? CardStatus.Closed(ProposalText.NoLongerValid(stop.Reason!.Value))
+        : CardStatus.PendingAfterFailedCheck();
+
+    private async Task<ApprovalResult> InvalidatedAsync(ChangeProposal proposal, InvalidationReason reason, CancellationToken ct)
+    {
+        ApprovalResult result = Invalidated(proposal, reason);
+        await ShowAsync(proposal, CardAfter(result), ct);
+        return result;
     }
 
     private ApprovalResult Invalidated(ChangeProposal proposal, InvalidationReason reason)

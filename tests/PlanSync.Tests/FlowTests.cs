@@ -238,7 +238,9 @@ public class FlowTests
         PlanDocumentSnapshot after = await harness.Documents.ReadAsync(harness.Binding, CancellationToken.None);
         Assert.Equal(["November 10", "2"], after.Fields.Select(f => f.RawValue));
         Assert.Equal(ProposalState.Applied, harness.Proposals.StateOf(proposal.ProposalId));
-        Assert.Equal(ProposalText.Updated, harness.Transport.Replies[^1].Payload.Text);
+        Assert.Equal(
+            $"{ProposalText.Updated}\nVersion: 2.0\nLaunch plan: {InMemoryPlanDocumentStore.WebUrl}",
+            harness.Transport.Replies[^1].Payload.Text);
         Assert.Equal(ThreadAKey, harness.Transport.Replies[^1].Target.Key);
     }
 
@@ -391,16 +393,158 @@ public class FlowTests
         Assert.Equal(0, afterRestart.Documents.WriteCount);
     }
 
+    // ---- The shared card follows the approval (P8) -------------------------------------------------
+
+    private static JsonDocument CardOf(SentUpdate update) => JsonDocument.Parse(update.Payload.AdaptiveCardJson!);
+
+    [Fact]
+    public async Task An_approval_turns_the_card_into_applying_then_approved_for_everyone()
+    {
+        FlowHarness harness = WithThreadA();
+        ChangeProposal proposal = await ProposeAsync(harness);
+
+        ApprovalResult result = await harness.ApproveAsync(FlowHarness.ClickOn(proposal));
+
+        Assert.True(result.CardUpdated);
+        Assert.Equal([proposal.CardId, proposal.CardId], harness.Transport.Updates.Select(u => u.MessageId));
+        Assert.Contains(ProposalText.Applying, harness.Transport.Updates[0].Payload.Text, StringComparison.Ordinal);
+        string approved = harness.Transport.Updates[^1].Payload.Text;
+        Assert.Contains($"Approved by Person {Approver} at 2025-11-01T12:00:00Z", approved, StringComparison.Ordinal);
+        Assert.Contains("Version: 2.0", approved, StringComparison.Ordinal);
+        Assert.All(harness.Transport.Updates, update =>
+        {
+            using JsonDocument card = CardOf(update);
+            Assert.False(card.RootElement.TryGetProperty("actions", out _)); // no button once someone approved
+        });
+    }
+
+    [Fact]
+    public async Task When_the_service_could_not_be_reached_nothing_was_written_and_approve_comes_back()
+    {
+        FlowHarness harness = WithThreadA();
+        ChangeProposal proposal = await ProposeAsync(harness);
+        harness.Documents.NextWriteOutcome = DocumentWriteOutcome.NotWritten;
+
+        ApprovalResult first = await harness.ApproveAsync(FlowHarness.ClickOn(proposal));
+
+        Assert.Equal(ApprovalOutcome.NotVerifiable, first.Outcome);
+        Assert.Equal(ProposalState.Pending, harness.Proposals.StateOf(proposal.ProposalId));
+        Assert.Contains(ProposalText.RetryAfterFailedCheck, harness.Transport.Updates[^1].Payload.Text, StringComparison.Ordinal);
+        using (JsonDocument card = CardOf(harness.Transport.Updates[^1]))
+        {
+            Assert.True(card.RootElement.TryGetProperty("actions", out _));
+        }
+
+        ApprovalResult retried = await harness.ApproveAsync(FlowHarness.ClickOn(proposal));
+        Assert.Equal(ApprovalOutcome.Written, retried.Outcome);
+        Assert.Equal(1, harness.Documents.WriteCount);
+    }
+
+    [Fact]
+    public async Task An_uncertain_write_is_never_retried_and_the_card_says_to_check_the_history()
+    {
+        FlowHarness harness = WithThreadA();
+        ChangeProposal proposal = await ProposeAsync(harness);
+        int repliesBefore = harness.Transport.Replies.Count;
+        harness.Documents.NextWriteOutcome = DocumentWriteOutcome.Unknown;
+
+        ApprovalResult first = await harness.ApproveAsync(FlowHarness.ClickOn(proposal));
+        ApprovalResult second = await harness.ApproveAsync(FlowHarness.ClickOn(proposal));
+
+        Assert.Equal(ApprovalOutcome.Uncertain, first.Outcome);
+        Assert.Equal(ProposalState.Applying, harness.Proposals.StateOf(proposal.ProposalId)); // stays blocked
+        Assert.Equal((ApprovalOutcome.Refused, ClickVerdict.NotPending), (second.Outcome, second.Verdict));
+        Assert.Contains(ProposalText.OutcomeUncertain, harness.Transport.Updates[^1].Payload.Text, StringComparison.Ordinal);
+        Assert.Equal(repliesBefore, harness.Transport.Replies.Count); // no "Launch plan updated." without proof
+    }
+
+    [Fact]
+    public async Task A_card_that_cannot_be_updated_never_causes_a_second_write()
+    {
+        FlowHarness harness = WithThreadA();
+        ChangeProposal proposal = await ProposeAsync(harness);
+        harness.Transport.FailUpdatesWith = new HttpRequestException("Teams refused the update");
+
+        ApprovalResult result = await harness.ApproveAsync(FlowHarness.ClickOn(proposal));
+
+        Assert.Equal((ApprovalOutcome.Written, false, true), (result.Outcome, result.CardUpdated, result.ConfirmationPosted));
+        Assert.Equal(1, harness.Documents.WriteCount);
+    }
+
+    // ---- Review changes (P8) -----------------------------------------------------------------------
+
+    [Fact]
+    public async Task A_review_is_posted_once_in_the_thread_whoever_clicks()
+    {
+        FlowHarness harness = WithThreadA();
+        ChangeProposal proposal = await ProposeAsync(harness);
+        int repliesBefore = harness.Transport.Replies.Count;
+
+        ReviewResult first = await harness.ReviewAsync(FlowHarness.ClickOn(proposal, by: Sam));
+        ReviewResult second = await harness.ReviewAsync(FlowHarness.ClickOn(proposal, by: Alex));
+
+        Assert.Equal((ReviewOutcome.Posted, ReviewOutcome.AlreadyRequested), (first.Outcome, second.Outcome));
+        SentReply review = Assert.Single(harness.Transport.Replies.Skip(repliesBefore));
+        Assert.Equal(($"{proposal.ProposalId}:review", ThreadAKey), (review.IdempotencyKey, review.Target.Key));
+        Assert.StartsWith(ProposalText.ReviewTitle, review.Payload.Text, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task A_review_never_quotes_a_message_that_changed_it_closes_the_proposal_instead()
+    {
+        FlowHarness harness = WithThreadA();
+        ChangeProposal proposal = await ProposeAsync(harness);
+        int repliesBefore = harness.Transport.Replies.Count;
+        harness.Threads.Edit(ThreadAKey, "A0", "We keep November 3 after all.", newRevision: "2");
+
+        ReviewResult result = await harness.ReviewAsync(FlowHarness.ClickOn(proposal, by: Sam));
+
+        Assert.Equal(ReviewOutcome.Invalidated, result.Outcome);
+        Assert.Equal(repliesBefore, harness.Transport.Replies.Count);
+        Assert.Equal(ProposalState.Invalidated, harness.Proposals.StateOf(proposal.ProposalId));
+        Assert.Contains(ProposalText.NoLongerValid(InvalidationReason.SourceChanged), harness.Transport.Updates[^1].Payload.Text, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task A_review_that_failed_can_be_asked_again_and_a_closed_proposal_is_not_reviewed()
+    {
+        FlowHarness harness = WithThreadA();
+        ChangeProposal proposal = await ProposeAsync(harness);
+        int readsBefore = harness.Threads.ReadCount;
+        harness.Threads.AfterRead = count =>
+        {
+            if (count == readsBefore + 1)
+            {
+                throw new HttpRequestException("Graph is down");
+            }
+        };
+
+        await Assert.ThrowsAsync<HttpRequestException>(() => harness.ReviewAsync(FlowHarness.ClickOn(proposal, by: Sam)));
+        Assert.Equal(ReviewOutcome.Posted, (await harness.ReviewAsync(FlowHarness.ClickOn(proposal, by: Sam))).Outcome);
+
+        harness.Proposals.InvalidatePending(proposal.ProposalId, InvalidationReason.Withdrawn);
+        ReviewResult closed = await harness.ReviewAsync(FlowHarness.ClickOn(proposal, by: Sam));
+        Assert.Equal((ReviewOutcome.Refused, ClickVerdict.NotPending), (closed.Outcome, closed.Verdict));
+    }
+
     [Fact]
     public void Approving_is_the_only_way_to_write_and_there_is_no_entry_point_for_reactions_or_text()
     {
-        string[] publicMethods = [.. typeof(ApprovalFlow).GetMethods(System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.DeclaredOnly)
-            .Select(m => m.Name).Order()];
+        System.Reflection.MethodInfo[] methods = typeof(ApprovalFlow)
+            .GetMethods(System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.DeclaredOnly);
 
         // If a new public method appears here, someone must consciously decide that it cannot write without a verified click.
-        Assert.Equal(["ApproveAsync", "Review"], publicMethods);
-        Assert.Equal(
-            [typeof(CardClick)],
-            typeof(ApprovalFlow).GetMethod("ApproveAsync")!.GetParameters().Select(p => p.ParameterType).Where(t => t != typeof(CancellationToken)));
+        Assert.Equal(["Abandon", "ApplyAsync", "ApproveAsync", "Claim"], methods.Select(m => m.Name).Order().ToArray());
+
+        // Every way in is a verified click, or the claim that only Claim(click) can produce.
+        Assert.All(
+            methods.SelectMany(m => m.GetParameters()).Select(p => p.ParameterType).Where(t => t != typeof(CancellationToken)),
+            t => Assert.True(t == typeof(CardClick) || t == typeof(ApprovalClaim), t.Name));
+        Assert.Empty(typeof(ApprovalClaim).GetConstructors());
+
+        // Review changes has no access to the plan file at all: it cannot read it, so it cannot write it.
+        Assert.DoesNotContain(
+            typeof(IPlanDocumentStore),
+            typeof(ReviewFlow).GetConstructors().Single().GetParameters().Select(p => p.ParameterType));
     }
 }

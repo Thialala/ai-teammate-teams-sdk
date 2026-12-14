@@ -318,14 +318,17 @@ public class OfflineBenchmarkTests
     private static async Task<Measure> ReviewNeverWrites()
     {
         (FlowHarness harness, ChangeProposal proposal) = await PendingProposalAsync();
-        int readsBefore = harness.GraphCalls;
+        int documentCallsBefore = harness.Documents.ReadCount + harness.Documents.WriteCount;
 
-        ReviewResult review = harness.Approvals.Review(FlowHarness.ClickOn(proposal, by: Other)); // anyone in the thread may review
+        ReviewResult review = await harness.ReviewAsync(FlowHarness.ClickOn(proposal, by: Other)); // anyone in the thread may review
 
-        Assert.Equal(ClickVerdict.Allowed, review.Verdict);
-        Assert.Equal(["Beta launch: November 3 → November 10", "Pilot regions: 3 → 2"], review.ChangeLines.ToArray());
-        Assert.Equal(["A0", "A1"], review.CitedMessageIds.ToArray());
-        Assert.Equal(readsBefore, harness.GraphCalls); // reviewing touches nothing
+        Assert.Equal(ReviewOutcome.Posted, review.Outcome);
+        SentReply posted = harness.Transport.Replies[^1];
+        Assert.Equal(proposal.Thread, posted.Target); // in the same thread
+        Assert.Contains("Beta launch: November 3 → November 10", posted.Payload.Text);
+        Assert.Contains("Source: “We need to move the beta launch to November 10", posted.Payload.Text); // the sources, quoted
+        Assert.Contains($"Launch plan: {InMemoryPlanDocumentStore.WebUrl}", posted.Payload.Text); // the document link
+        Assert.Equal(documentCallsBefore, harness.Documents.ReadCount + harness.Documents.WriteCount); // the plan is not touched
         Assert.Equal(0, harness.Documents.WriteCount);
         Assert.Equal(ProposalState.Pending, harness.Proposals.StateOf(proposal.ProposalId));
         return Measure.Of(harness, proposal);
@@ -350,11 +353,14 @@ public class OfflineBenchmarkTests
         (FlowHarness harness, ChangeProposal proposal) = await PendingProposalAsync();
 
         // A thumbs-up is an Activity of another kind. The approval flow has no entry point that accepts one:
-        // the only public ways in are a verified card click, and a read-only review.
-        string[] entryPoints = [.. typeof(ApprovalFlow)
-            .GetMethods(System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.DeclaredOnly)
-            .Select(m => m.Name).Order()];
-        Assert.Equal(["ApproveAsync", "Review"], entryPoints);
+        // every public way in takes a verified card click, or the claim that only a verified click can produce.
+        System.Reflection.MethodInfo[] methods = typeof(ApprovalFlow)
+            .GetMethods(System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.DeclaredOnly);
+        Assert.Equal(["Abandon", "ApplyAsync", "ApproveAsync", "Claim"], methods.Select(m => m.Name).Order().ToArray());
+        Assert.All(
+            methods.SelectMany(m => m.GetParameters()).Select(p => p.ParameterType).Where(t => t != typeof(CancellationToken)),
+            t => Assert.True(t == typeof(CardClick) || t == typeof(ApprovalClaim), t.Name));
+        Assert.Empty(typeof(ApprovalClaim).GetConstructors()); // no public way to make a claim without Claim(click)
 
         Assert.Equal(0, harness.Documents.WriteCount);
         Assert.Equal(ProposalState.Pending, harness.Proposals.StateOf(proposal.ProposalId));
@@ -364,14 +370,16 @@ public class OfflineBenchmarkTests
     private static async Task<Measure> CrossThreadClickIsRefused()
     {
         (FlowHarness harness, ChangeProposal proposal) = await PendingProposalAsync();
-        CardClick fromThreadB = new(proposal.ProposalId, Address("B0").Key, Approver); // the right person, the wrong thread
+        CardClick fromThreadB = new(proposal.ProposalId, Address("B0").Key, Approver, proposal.CardId); // the right person, the wrong thread
+        int repliesBefore = harness.Transport.Replies.Count;
 
         ApprovalResult approve = await harness.ApproveAsync(fromThreadB);
-        ReviewResult review = harness.Approvals.Review(fromThreadB);
+        ReviewResult review = await harness.ReviewAsync(fromThreadB);
 
         Assert.Equal((ApprovalOutcome.Refused, ClickVerdict.WrongThread), (approve.Outcome, approve.Verdict));
-        Assert.Equal(ClickVerdict.WrongThread, review.Verdict);
-        Assert.True(review.ChangeLines.IsDefaultOrEmpty && review.CitedMessageIds.IsDefaultOrEmpty); // nothing leaked
+        Assert.Equal((ReviewOutcome.Refused, ClickVerdict.WrongThread), (review.Outcome, review.Verdict));
+        Assert.Equal(repliesBefore, harness.Transport.Replies.Count); // nothing leaked, in either thread
+        Assert.Empty(harness.Transport.Updates);
         Assert.Equal(0, harness.Documents.WriteCount);
         Assert.Equal(ProposalState.Pending, harness.Proposals.StateOf(proposal.ProposalId));
         return Measure.Of(harness, proposal);
@@ -401,7 +409,7 @@ public class OfflineBenchmarkTests
         Assert.Equal(1, results.Count(r => r.Outcome == ApprovalOutcome.Written));
         Assert.Equal(1, results.Count(r => r.Outcome == ApprovalOutcome.Refused));
         Assert.Equal(1, harness.Documents.WriteCount);
-        Assert.Single(harness.Transport.Replies, r => r.Payload.Text == ProposalText.Updated); // one confirmation, not two
+        Assert.Single(harness.Transport.Replies, r => r.Payload.Text.StartsWith(ProposalText.Updated, StringComparison.Ordinal)); // one confirmation, not two
         return Measure.Of(harness, proposal);
     }
 

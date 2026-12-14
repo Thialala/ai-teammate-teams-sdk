@@ -138,7 +138,6 @@ public sealed class ModelOptions
 /// <summary>
 /// The pilot binding as configured (<c>PlanSync:Binding:*</c>). Verified IDs only, never display names or links.
 /// They are not secrets, but they identify a real tenant, so they are kept in user-secrets rather than in this repository.
-/// The approvers are added in P8.
 /// </summary>
 public sealed class PlanBindingOptions
 {
@@ -163,15 +162,26 @@ public sealed class PlanBindingOptions
     /// </summary>
     public bool PlanVisibleToChannelMembers { get; set; }
 
+    /// <summary>
+    /// P8: the Entra object IDs (GUIDs) of the people allowed to approve a write, in user-secrets. Only they can make
+    /// Approve change the plan; anyone in the thread can still read the proposal and its review.
+    /// Display names and emails are never used: they can change or be shared, an object ID cannot.
+    /// </summary>
+    public string[] ApproverObjectIds { get; set; } = [];
+
+    /// <summary>The approver IDs as configured, trimmed, without blanks or duplicates.</summary>
+    public IReadOnlyList<string> CleanApproverObjectIds()
+        => [.. ApproverObjectIds.Where(id => !string.IsNullOrWhiteSpace(id)).Select(id => id.Trim()).Distinct(StringComparer.OrdinalIgnoreCase)];
+
     /// <summary>The allow-list, or null when any of its three IDs is missing: then nothing at all is processed.</summary>
     public ChannelScope? ToChannelScope()
         => string.IsNullOrWhiteSpace(TenantId) || string.IsNullOrWhiteSpace(TeamId) || string.IsNullOrWhiteSpace(ChannelId)
             ? null
             : new ChannelScope(TenantId.Trim(), TeamId.Trim(), ChannelId.Trim());
 
-    /// <summary>The full binding (channel AND plan file), or null when any ID is missing. No approver before P8.</summary>
+    /// <summary>The full binding (channel, plan file and approvers), or null when any ID of the channel or file is missing.</summary>
     public PlanBinding? ToPlanBinding()
         => ToChannelScope() is not { } scope || string.IsNullOrWhiteSpace(DriveId) || string.IsNullOrWhiteSpace(ItemId)
             ? null
-            : new PlanBinding(scope.TenantId, scope.TeamId, scope.ChannelId, DriveId.Trim(), ItemId.Trim(), []);
+            : new PlanBinding(scope.TenantId, scope.TeamId, scope.ChannelId, DriveId.Trim(), ItemId.Trim(), [.. CleanApproverObjectIds()]);
 }

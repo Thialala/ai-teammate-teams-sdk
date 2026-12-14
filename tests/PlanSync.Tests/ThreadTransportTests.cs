@@ -82,6 +82,25 @@ public class ThreadTransportTests
     // ---- Delayed transport --------------------------------------------------------------------------
 
     [Fact]
+    public async Task A_card_update_goes_to_the_channel_of_its_thread_with_that_thread_service_url()
+    {
+        List<(string Channel, string Message, string Text, Uri Url)> updates = [];
+        SdkThreadReplyTransport transport = new(AppId, new RecordingSender().SendAsync, update: (channel, messageId, content, url, _) =>
+        {
+            updates.Add((channel, messageId, content.Text, url));
+            return Task.CompletedTask;
+        });
+        ThreadAddress thread = Address("root-A") with { ServiceUrl = EmeaUrl };
+
+        await transport.UpdateAsync(thread, "card-1", new ReplyPayload("Approved"), CancellationToken.None);
+        await Assert.ThrowsAsync<ThreadAddressException>(
+            () => transport.UpdateAsync(thread with { AppId = "another-app" }, "card-1", new ReplyPayload("x"), CancellationToken.None));
+        await Assert.ThrowsAsync<ArgumentException>(() => transport.UpdateAsync(thread, " ", new ReplyPayload("x"), CancellationToken.None));
+
+        Assert.Equal((ChannelId, "card-1", "Approved", EmeaUrl), Assert.Single(updates));
+    }
+
+    [Fact]
     public async Task A_delayed_reply_goes_to_the_channel_and_root_of_its_thread_with_that_thread_service_url()
     {
         RecordingSender sender = new();

@@ -1,6 +1,7 @@
 using System.Collections.Immutable;
 using System.Net;
 using PlanSync.Contracts;
+using PlanSync.Modules.Approval;
 using PlanSync.Modules.Decisions;
 using PlanSync.Modules.Graph;
 using PlanSync.Modules.Progress;
@@ -174,18 +175,6 @@ public class PilotTests
         Assert.Equal([("Beta launch", "November 5"), ("Pilot regions", "4")], plan.Fields.Select(f => (f.Label, f.RawValue)));
     }
 
-    [Fact]
-    public async Task The_store_never_writes_in_p6()
-    {
-        FakeGraphHandler graph = new(PlanFile([1]));
-
-        DocumentWriteResult result = await new GraphPlanDocumentStore(Reader(graph))
-            .ReplaceValuesAsync(Binding, Version, [new PlanValueEdit("beta-launch", "November 3", "November 10")], CancellationToken.None);
-
-        Assert.Equal(DocumentWriteOutcome.Refused, result.Outcome);
-        Assert.Empty(graph.Requests);
-    }
-
     // ---- The pilot, end to end (fake Graph, offline rules, recording transport) ---------------------
 
     [Fact]
@@ -203,8 +192,10 @@ public class PilotTests
         Assert.Equal(
             "I found two differences between this discussion and the launch plan.\n"
             + "Beta launch: November 5 → November 10\n"
-            + "Pilot regions: 4 → 2",
+            + "Pilot regions: 4 → 2\n"
+            + ProposalText.ApproveUnavailable, // the pilot's default: writes are off, so Approve is shown disabled
             reply.Payload.Text);
+        Assert.NotNull(reply.Payload.AdaptiveCardJson);
 
         PilotRun run = Assert.Single(pilot.Runs);
         Assert.Equal((FlowOutcome.Proposal, FlowReason.Proposed, 2, null), (run.Outcome, run.Reason, run.ChangeCount, run.Error));
@@ -356,6 +347,30 @@ public class PilotTests
         Assert.Contains(expected, problem, StringComparison.Ordinal);
     }
 
+    [Theory]
+    [InlineData(true, new string[0], "at least one approver")]
+    [InlineData(true, new[] { "sam@contoso.example" }, "GUIDs")] // an email can change hands; an object ID cannot
+    [InlineData(false, new[] { "Sam Rivera" }, "GUIDs")]
+    public void Approvers_are_entra_object_ids_and_writing_needs_at_least_one(bool writes, string[] approvers, string expected)
+    {
+        PlanSyncOptions options = ReadyOptions();
+        options.WritesEnabled = writes;
+        options.Binding.ApproverObjectIds = approvers;
+
+        Assert.Contains(expected, Assert.Single(PilotSetup.Problems(options, TenantId, modelKeyPresent: false)), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Writes_with_a_named_approver_are_ready_and_the_ids_are_cleaned()
+    {
+        PlanSyncOptions options = ReadyOptions();
+        options.WritesEnabled = true;
+        options.Binding.ApproverObjectIds = [" 00000000-0000-0000-0000-0000000000a1 ", "00000000-0000-0000-0000-0000000000A1", ""];
+
+        Assert.Empty(PilotSetup.Problems(options, TenantId, modelKeyPresent: false));
+        Assert.Equal(["00000000-0000-0000-0000-0000000000a1"], options.Binding.ToPlanBinding()!.ApproverObjectIds.ToArray());
+    }
+
     [Fact]
     public void The_api_key_path_uses_the_openai_compatible_endpoint_of_the_same_resource()
         => Assert.Equal(
@@ -477,7 +492,7 @@ public class PilotTests
                     {
                         runs.Add(run);
                     }
-                });
+                }).Messages;
         }
 
         public FakeGraphHandler Graph { get; }

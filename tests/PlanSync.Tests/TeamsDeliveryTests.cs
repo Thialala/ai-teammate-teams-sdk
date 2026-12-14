@@ -192,7 +192,7 @@ public class TeamsDeliveryTests
     // ---- Launch profiles ---------------------------------------------------------------------------
 
     [Fact]
-    public void Only_the_diagnostic_profiles_turn_their_check_on_and_no_profile_enables_anything_else()
+    public void Only_the_diagnostic_profiles_turn_their_check_on_and_only_named_profiles_enable_the_model_or_writes()
     {
         string json = File.ReadAllText(WorkspaceRoot.Combine("src", "PlanSync.TeamsSdkHost", "Properties", "launchSettings.json"));
         JsonElement profiles = JsonDocument.Parse(json).RootElement.GetProperty("profiles");
@@ -208,7 +208,9 @@ public class TeamsDeliveryTests
 
             // Only the profile named for it reaches the real model (and costs tokens).
             Assert.Equal(profile.Name == "PlanSync-LiveModel" ? "true" : null, Setting("PlanSync__LiveModelEnabled"));
-            Assert.Null(Setting("PlanSync__WritesEnabled"));
+
+            // Only the profile named for it lets Approve write to the plan (and it still needs approvers and the write grant).
+            Assert.Equal(profile.Name == "PlanSync-Write" ? "true" : null, Setting("PlanSync__WritesEnabled"));
             Assert.Null(Setting("PlanSync__PassiveProcessingEnabled"));
         }
     }

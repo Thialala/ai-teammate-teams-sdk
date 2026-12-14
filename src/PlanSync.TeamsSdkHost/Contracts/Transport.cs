@@ -4,7 +4,11 @@ using System.Text;
 namespace PlanSync.Contracts;
 
 /// <summary>What the agent says in a thread: always text, optionally an Adaptive Card (as JSON).</summary>
-/// <param name="Text">Plain lines separated by '\n'. This is the form tests and the rest of the app read.</param>
+/// <param name="Text">
+/// Plain lines separated by '\n'. This is the form tests and the rest of the app read. When there is a card, the text is
+/// the same content without layout, and Teams receives the card alone.
+/// </param>
+/// <param name="AdaptiveCardJson">The Adaptive Card to post (built by <c>ProposalCards</c> only, never from free text).</param>
 public sealed record ReplyPayload(string Text, string? AdaptiveCardJson = null)
 {
     /// <summary>
@@ -42,6 +46,12 @@ public interface IThreadReplyTransport
     /// <param name="idempotencyKey">Lets an implementation drop a duplicate delivery of the same reply.</param>
     /// <returns>The ID of the posted message (it becomes the card ID of a proposal).</returns>
     Task<string> ReplyAsync(ThreadAddress target, ReplyPayload content, string idempotencyKey, CancellationToken ct);
+
+    /// <summary>
+    /// Replaces, for everyone, the content of a message the agent posted in this thread (a proposal card that becomes
+    /// "Approved" or "no longer valid"). Never retried by the transport: a failed update is reported to the caller.
+    /// </summary>
+    Task UpdateAsync(ThreadAddress target, string messageId, ReplyPayload content, CancellationToken ct);
 }
 
 public enum StepState
@@ -94,3 +104,10 @@ public interface IProgressPlan
 /// </summary>
 public sealed class ProgressStoppedException(Exception? inner = null)
     : Exception("The progress plan was stopped (Teams answered PlanConflict). Nothing more is sent for this message.", inner);
+
+/// <summary>
+/// Teams refused an Adaptive Card as the answer that closes the plan (HTTP 400): nothing was posted and the plan is still
+/// open. The caller closes it with the announcement in text, then sends the card once in the same thread (guide §6).
+/// </summary>
+public sealed class ProgressCardRefusedException(Exception? inner = null)
+    : Exception("Teams did not accept a card as the plan's final answer. Nothing was posted.", inner);

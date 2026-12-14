@@ -19,4 +19,7 @@ internal static class ExitCodes
 
     /// <summary>model-check: the model call failed, or its verified answer differs from what the synthetic thread expects.</summary>
     public const int ModelCheckFailed = 6;
+
+    /// <summary>write-check: Graph answered something else than the check expects (for example a session on another file).</summary>
+    public const int WriteCheckUnexpected = 7;
 }

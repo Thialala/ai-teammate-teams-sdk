@@ -76,16 +76,40 @@ public enum ApprovalOutcome
 
     /// <summary>The last check could not be completed (for example the model was unreachable): nothing was written, the approver may retry.</summary>
     NotVerifiable,
+
+    /// <summary>
+    /// Nobody knows whether the file was replaced (the write's answer was lost and reading the file could not tell).
+    /// The proposal is never retried; the card asks a person to check the file's version history.
+    /// </summary>
+    Uncertain,
 }
 
+/// <param name="ConfirmationPosted">"Launch plan updated." was posted in the thread (only after a verified write).</param>
+/// <param name="CardUpdated">The original card now shows "Approved" for everyone (only after a verified write).</param>
 public sealed record ApprovalResult(
     ApprovalOutcome Outcome,
     ClickVerdict? Verdict = null,
     InvalidationReason? Reason = null,
-    bool ConfirmationPosted = false);
+    bool ConfirmationPosted = false,
+    bool CardUpdated = false);
 
-/// <summary>What "Review changes" shows. Read-only: it never writes, and it shows nothing to a click from another thread.</summary>
-public sealed record ReviewResult(
-    ClickVerdict Verdict,
-    ImmutableArray<string> ChangeLines = default,
-    ImmutableArray<string> CitedMessageIds = default);
+public enum ReviewOutcome
+{
+    /// <summary>The review (each change with its quoted messages, and the link to the plan) is in the thread.</summary>
+    Posted,
+
+    /// <summary>The click was refused (wrong thread, wrong card, unknown proposal): nothing is shown.</summary>
+    Refused,
+
+    /// <summary>Somebody already asked: the review is in the thread (or on its way). Nothing is read again.</summary>
+    AlreadyRequested,
+
+    /// <summary>A cited message changed or disappeared: the proposal is no longer valid, and its card says so.</summary>
+    Invalidated,
+
+    /// <summary>The thread could not be read just now: nothing was posted, another click may try again.</summary>
+    NotVerifiable,
+}
+
+/// <summary>What "Review changes" did. Read-only for the plan: it never reads nor writes the document.</summary>
+public sealed record ReviewResult(ReviewOutcome Outcome, ClickVerdict Verdict = ClickVerdict.Allowed);

@@ -23,6 +23,9 @@ namespace PlanSync.TeamsSdkHost.Flow;
 /// P7, progress: on a mention, once the thread is known to be readable, Teams shows three steps under the message, each one
 /// covering real work (<see cref="DecisionProgress"/>): reading the plan, comparing, preparing. The answer closes them.
 /// No difference, or an abstention: the indicator disappears without a message. Stop pressed: the run publishes nothing.
+///
+/// P8, the answer is the proposal CARD (<see cref="ProposalCards"/>): its buttons go to <see cref="ApprovalFlow"/> and
+/// <see cref="ReviewFlow"/>. Approve is disabled on the card while writing is switched off.
 /// </summary>
 public sealed class ThreadDecisionFlow(
     PlanSyncOptions options,
@@ -176,14 +179,14 @@ public sealed class ThreadDecisionFlow(
 
         try
         {
-            string text = string.Join('\n', ProposalText.ChangeLines(changes).Prepend(ProposalText.Announcement(changes.Length)));
-            ReplyPayload answer = new(text);
+            // The card is the answer: the table of changes, "Review changes", and "Approve" (enabled only when writing is on).
+            ReplyPayload card = ProposalCards.Proposal(proposal, CardStatus.Pending(options.WritesEnabled), steps.ListedSteps);
 
-            // With the indicator, the answer is the plan's completion (Teams adds "Completed steps" under it). Without it,
-            // the same answer goes through the thread transport, listing the steps when the indicator was unavailable.
+            // With the indicator, the card is the plan's completion (Teams adds "Completed steps" under it). Without it, the
+            // same card goes through the thread transport, listing the steps when the indicator was unavailable.
             string cardId = steps.IsShowing
-                ? await steps.CompleteAsync(answer, ct)
-                : await transport.ReplyAsync(message.Thread, steps.WithStepsIfDegraded(answer), idempotencyKey: proposal.ProposalId, ct);
+                ? await CompleteWithCardAsync(message.Thread, proposal, card, steps, ct)
+                : await transport.ReplyAsync(message.Thread, card, idempotencyKey: proposal.ProposalId, ct);
             proposals.AttachCard(proposal.ProposalId, cardId);
         }
         catch (ProgressStoppedException)
@@ -200,6 +203,25 @@ public sealed class ThreadDecisionFlow(
         }
 
         return new FlowResult(FlowOutcome.Proposal, FlowReason.Proposed, proposals.Find(proposal.ProposalId), invalidated);
+    }
+
+    /// <summary>
+    /// Closes the plan with the card. When Teams does not accept a card there (guide §6: "complete with the card when
+    /// supported"), the plan is closed with the announcement in text and the card follows ONCE, in the same thread.
+    /// </summary>
+    /// <returns>The ID of the message that holds the card.</returns>
+    private async Task<string> CompleteWithCardAsync(
+        ThreadAddress thread, ChangeProposal proposal, ReplyPayload card, DecisionProgress steps, CancellationToken ct)
+    {
+        try
+        {
+            return await steps.CompleteAsync(card, ct);
+        }
+        catch (ProgressCardRefusedException)
+        {
+            await steps.CompleteAsync(new ReplyPayload(ProposalText.Announcement(proposal.Changes.Length)), ct);
+            return await transport.ReplyAsync(thread, card, idempotencyKey: proposal.ProposalId, ct);
+        }
     }
 
     /// <summary>A pending proposal is dropped when participants cancelled or contradicted it, or when its evidence was edited or deleted.</summary>
