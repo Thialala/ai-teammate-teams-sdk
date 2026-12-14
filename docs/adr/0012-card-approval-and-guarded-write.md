@@ -1,8 +1,10 @@
 # ADR 0012 — Carte de proposition, Review, Approve et écriture gardée du plan (P8)
 
-**Statut :** accepté. **Prouvé hors ligne** (P8a, 493 tests) et **en partie sur le tenant** (P8b, 14/12/2026, écritures désactivées puis approbateur fictif) : carte acceptée comme clôture du plan de progression, Approve grisé, clics reçus par le Socket Mode, revue publiée dans le fil, refus privé d'un non-approbateur, carte remplacée pour tout le monde quand une preuve a changé. La preuve a révélé un défaut, corrigé : Teams n'envoie pas le GUID de l'équipe avec un clic (décision 3). Voir « Preuve réelle ». Restent, chacune sur votre accord :
-- **P8c** : droit `write` sur le seul fichier du plan, puis `write-check` (session, version périmée, fichier voisin, réécriture, course) ;
-- **P8d** : approbation de bout en bout.
+**Statut :** accepté. **Prouvé hors ligne** (P8a, puis 498 tests après P8c) et **en partie sur le tenant** :
+- **P8b** (14/12/2026, écritures désactivées puis approbateur fictif) : carte acceptée comme clôture du plan de progression, Approve grisé, clics reçus par le Socket Mode, revue publiée dans le fil, refus privé d'un non-approbateur, carte remplacée pour tout le monde quand une preuve a changé. Défaut révélé et corrigé : Teams n'envoie pas le GUID de l'équipe avec un clic (décision 3) ;
+- **P8c** (14-15/12/2026, droit `write` sur le seul fichier du plan) : session gardée, `412` sur version périmée, voisin invisible, réécriture, et la fenêtre entre session et envoi mesurée. Défaut révélé et corrigé : un fichier ouvert dans Word refuse l'envoi (`423`), ce qui aurait fermé la carte en « issue inconnue » (décision 5, issue `Locked`).
+
+Voir « Preuve réelle ». Reste, sur votre accord : **P8d**, l'approbation de bout en bout.
 
 Cet ADR complète l'ADR 0005 (garde-fous d'écriture), sans le remplacer.
 
@@ -111,7 +113,8 @@ Une proposition se réserve **une** fois (`TryClaim`, atomique) : un double clic
 | fil ou plan changé, retrait, conflit, autres changements | invalidée | la raison, ex. « The plan changed since this proposal. Nothing was updated. … » | non |
 | écrit (`Written`) | appliquée | « Approved by … », version | non |
 | conflit de version ou valeur changée **pendant** l'écriture | invalidée (`DocumentChanged`) | « The plan changed … » | non |
-| fichier protégé, verrouillé, droit retiré (`Refused`) | invalidée (`WriteRefused`) | « The launch plan could not be updated: … » | non |
+| fichier protégé, droit retiré (`Refused`) | invalidée (`WriteRefused`) | « The launch plan could not be updated: the file is protected or no longer shared with PlanSync. » | non |
+| **fichier ouvert dans Word** ou extrait (`423`, `Locked`, P8c) | rendue | « The launch plan is open for editing, so it could not be updated. Nothing was updated. Close it in Word, then select Approve again in a minute. » | oui, une fois le fichier fermé |
 | **rien écrit**, prouvé par relecture (`NotWritten`) | rendue | « … Select Approve to try again. » | oui (décision humaine, pas un nouvel essai automatique) |
 | **issue inconnue** (`Unknown`) | reste `Applying` pour toujours | « PlanSync could not confirm whether the launch plan was updated. Check the file's version history. » | **non** : jamais réessayé |
 
@@ -131,9 +134,9 @@ Tout membre du fil peut demander la revue : elle ne montre que des messages du f
 1. relit le fichier (version et octets) ; version différente de celle de la proposition → `VersionConflict`, **aucune** requête d'écriture ;
 2. `PlanTableWriter.ApplyEdits` ne change **que** les cellules approuvées, et refuse si une cellule ne contient plus l'ancienne valeur attendue ;
 3. `GraphFileWriter.ReplaceAsync` :
-   - `POST /drives/{drive}/items/{item}/createUploadSession` avec `If-Match: {eTag de la proposition}` et `conflictBehavior=replace` ; `412` → `PreconditionFailed` ;
+   - `POST /drives/{drive}/items/{item}/createUploadSession` avec `If-Match: {eTag de la proposition}` et `conflictBehavior=replace` ; `412` → `PreconditionFailed` ; `423` → `Locked` ;
    - `PUT` des octets en **un** morceau vers l'`uploadUrl`, **sans** jeton Graph (URL pré-authentifiée, `https` obligatoire, redirection non suivie) ;
-   - `200`/`201` avec `eTag` → `Replaced` ; `409`/`412` → rien écrit ; autre statut, coupure réseau, délai dépassé → **incertain** ;
+   - `200`/`201` avec `eTag` → `Replaced` ; `409`/`412` → rien écrit ; `423` → `Locked`, rien écrit (un refus : aucune relecture nécessaire) ; autre statut, coupure réseau, délai dépassé → **incertain** ;
    - session supprimée (au mieux) si l'envoi n'a pas abouti.
 4. une issue **incertaine** est tranchée par une **relecture**, jamais par un nouvel envoi :
    - même version qu'avant → `NotWritten` ;
@@ -141,7 +144,10 @@ Tout membre du fil peut demander la revue : elle ne montre que des messages du f
    - sinon, ou relecture impossible → `Unknown`.
 5. après `Written`, le numéro de version que les gens voient (« 2.0 ») est lu dans l'historique (`versions`, plus haut `majeur.mineur`). C'est **au mieux** : historique illisible → l'écriture reste réussie, sans numéro.
 
-**Fenêtre résiduelle, dite honnêtement.** La documentation garantit la vérification de version à l'**ouverture** de la session, pas à l'arrivée des octets. Entre les deux, PlanSync attend quelques millisecondes (la session est ouverte juste avant l'envoi), et le verrou par fichier ferme cette fenêtre pour les écritures de PlanSync lui-même. Reste une personne qui enregistrerait exactement dans cet intervalle : son enregistrement pourrait être remplacé ; il resterait dans l'historique des versions, restaurable par un humain (ADR 0005, décision 6). `write-check --race` mesure ce comportement en P8c ; le résultat sera écrit ici.
+**Fenêtre résiduelle, mesurée en P8c.** La documentation garantit la vérification de version à l'**ouverture** de la session, pas à l'arrivée des octets. Entre les deux, PlanSync attend quelques millisecondes (la session est ouverte juste avant l'envoi), et le verrou par fichier ferme cette fenêtre pour les écritures de PlanSync lui-même. Sur le tenant :
+- **une personne qui modifie le plan dans Word** pendant la fenêtre : son enregistrement passe, puis SharePoint **refuse** nos octets (`423 Locked`) tant que Word tient le fichier ouvert. Son travail n'est pas écrasé (`write-check --race`) ;
+- **une autre application qui écrit par session d'envoi** : SharePoint refuse d'ouvrir une seconde session (`409`) tant que la nôtre est ouverte (`write-check --race-self`) ;
+- **reste, en théorie** : un auteur qui ne tient ni verrou ni session (envoi simple) et enregistre exactement dans ces millisecondes. Non mesuré. Son enregistrement resterait dans l'historique des versions, restaurable par un humain (ADR 0005, décision 6).
 
 ### 8. Écritures désactivées par défaut ; approbateurs par identifiant d'objet
 - `PlanSync:WritesEnabled=false` par défaut. Seul le profil `PlanSync-Write` l'active (vérifié par `TeamsDeliveryTests`).
@@ -157,7 +163,8 @@ Elle n'imprime que des codes et des statuts HTTP (jamais une valeur du plan, un 
 | `write-check --stale` | même chose avec une version **ancienne** | `PreconditionFailed` (412) | non |
 | `write-check --item <id>` | même chose sur un **autre** fichier du même dossier | `Refused` (403/404) | non |
 | `write-check --rewrite` | renvoie les **mêmes** octets | `Replaced`, une nouvelle version, même contenu | oui (contenu identique) |
-| `write-check --race <s>` | ouvre la session, attend que vous enregistriez une modification jetable, puis envoie | `window-exists` ou `guarded-at-upload` | oui |
+| `write-check --race <s>` | ouvre la session, **surveille la version** (toutes les 2 s, `<s>` ≤ 300) jusqu'à ce que vous enregistriez une modification jetable, puis envoie ; sans enregistrement vu, n'envoie rien | `window-exists`, `guarded-at-upload` ou `locked-at-upload` | oui |
+| `write-check --race-self` | ouvre la session A ; l'application écrit les mêmes octets par une session B ; puis envoie A | `window-exists`, `guarded-at-upload` ou `one-session-at-a-time` | oui (contenu identique) |
 
 ## Conséquences
 - Le droit `write` sur le fichier est un **changement de permission sur le tenant** (P8c) : il ne se fait que sur votre accord, sur le seul fichier du plan, avec retour arrière (repasser le rôle à `read`).
@@ -200,6 +207,27 @@ Canal pilote, fil A (celui de P6 et P7), extracteur à règles. Un **approbateur
 
 Pendant la session, le Socket Mode a perdu plusieurs fois ses trois régions (réseau) ; il s'est reconnecté seul, sans perte observée.
 
+### P8c — droit `write` et `write-check` (14-15/12/2026)
+Sans Teams ni modèle. Le rôle de l'application sur **le seul** fichier du plan est passé de `read` à `write` par vous, dans votre terminal (Microsoft Graph PowerShell, délégué `Files.ReadWrite.All`) : `PATCH /drives/{d}/items/{plan}/permissions/{id}` avec `{"roles":["write"]}`, la même attribution (même identifiant), relue ensuite. Retour arrière : le même `PATCH` avec `["read"]`.
+
+| # | Commande | Résultat | Ce que ça prouve |
+|---|---|---|---|
+| 0 | `write-check`, **avant**, rôle `read` | `Refused 403` ; `versionHistory=readable` | la lecture seule n'autorise pas l'écriture ; l'historique se lit déjà avec `read` |
+| 1 | `write-check` | `session-opened 200`, session supprimée | le rôle `write` sur un fichier suffit à `createUploadSession` |
+| 2 | `write-check --stale` | `PreconditionFailed 412` | **le service** refuse une version périmée |
+| 3 | `write-check --item <copie voisine>` | `Refused 404` | pour l'application, le voisin n'existe pas (comme en lecture, ADR 0010) |
+| 4 | `write-check --rewrite` | `Replaced 200`, `versionChanged=True`, `newVersionMatches=True`, 2 lignes avant et après, `versionLabel=3.0` ; `plan-check` relit le plan | preuve (a) de l'ADR 0005 : une écriture produit exactement une nouvelle version, lisible |
+| 5 | `write-check --race 300`, vous dans Word pour le web : « race test » sous le tableau, enregistré | modification vue après ~72 s ; envoi refusé **`423`** (classé `Uncertain` par le code d'alors) ; le fichier garde **votre** version, 2 lignes | **défaut** : voir ci-dessous |
+| 6 | `write-check` juste après | `session-opened 200` | le verrou de Word n'empêche pas d'ouvrir une session : il bloque l'envoi des octets |
+| 7 | `write-check --race-self` | session B refusée **`409`** pendant que A était ouverte ; rien envoyé, version inchangée | une seule session d'envoi à la fois sur un fichier |
+| 8 | `write-check` juste après | `session-opened 200` | le `409` venait bien de la session A |
+
+**Défaut trouvé et corrigé.** Un `423` à l'envoi tombait dans « autre statut → incertain ». La relecture voyait alors une version qui n'était pas la nôtre (celle de la personne dans Word) et concluait `Unknown`. Résultat : la carte aurait été fermée pour toujours avec « could not confirm whether the launch plan was updated », alors que rien n'avait été écrit. Et un `423` à l'ouverture de session donnait `Refused`, qui ferme aussi la carte, pour une cause pourtant passagère. Correctif : une issue `Locked` (`UploadOutcome`, `DocumentWriteOutcome`, `ApprovalOutcome`), à l'ouverture comme à l'envoi. Rien n'est écrit et il n'y a aucune relecture. La proposition est rendue (`Pending`) et la carte dit pourquoi (décision 5). Tests `A_locked_file_is_never_written_and_needs_no_reading_to_know_it` (ouverture et envoi) et `When_the_plan_is_open_in_word_nothing_is_written_and_approve_comes_back_with_the_reason`.
+
+**`--race` rendu fiable avant la preuve.** La première version attendait un temps fixe puis envoyait, même si la modification n'était pas encore arrivée dans SharePoint : elle aurait conclu à tort à une fenêtre. La commande surveille maintenant la version et n'envoie qu'après l'avoir vue changer. Sans changement, elle supprime la session et n'envoie rien (test `Write_check_race_uploads_only_after_a_save_is_seen_and_gives_up_without_one`).
+
+Après la preuve, vous avez retiré « race test » du plan ; `plan-check` lit de nouveau 2 lignes. Le rôle reste `write` pour P8d.
+
 ## Ce qui reste à prouver sur le tenant
 | Question | Preuve |
 |---|---|
@@ -207,7 +235,7 @@ Pendant la session, le Socket Mode a perdu plusieurs fois ses trois régions (r�
 | ~~`isEnabled=false` est-il respecté par Teams ?~~ | ✅ P8b |
 | ~~La carte est-elle acceptée comme clôture du plan de progression ?~~ | ✅ P8b |
 | ~~`UpdateActivity` avec l'identifiant du canal remplace-t-il la carte pour tout le monde ?~~ | ✅ P8b (fil neuf, carte fermée après modification d'un message) |
-| `createUploadSession` fonctionne-t-il avec `Files.SelectedOperations.Selected` rôle `write` ? Le voisin est-il refusé ? `412` sur version périmée ? | P8c, `write-check` |
-| L'historique des versions est-il lisible avec ce droit ? | P8c |
-| La fenêtre entre session et envoi existe-t-elle ? | P8c, `write-check --race` |
-| Une approbation écrit une fois ; une modification manuelle entre-temps donne « The plan changed » ; la version précédente se restaure | P8d |
+| ~~`createUploadSession` fonctionne-t-il avec `Files.SelectedOperations.Selected` rôle `write` ? Le voisin est-il refusé ? `412` sur version périmée ?~~ | ✅ P8c : oui, `404`, oui |
+| ~~L'historique des versions est-il lisible avec ce droit ?~~ | ✅ P8c : oui, déjà avec `read` |
+| ~~La fenêtre entre session et envoi existe-t-elle ?~~ | ✅ P8c, en partie : Word → `423`, autre session → `409` ; envoi simple non mesuré (décision 7) |
+| Une approbation écrit une fois ; une modification manuelle entre-temps donne « The plan changed » ; plan ouvert dans Word → « … open for editing … » puis nouvel Approve ; la version précédente se restaure | P8d |

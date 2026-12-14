@@ -33,6 +33,7 @@ public class PlanWriteTests
         ServerError,
         Conflict,
         SavedThenEditedByHand,
+        Locked,
     }
 
     private sealed record Request(HttpMethod Method, Uri Uri, string? Authorization, string? IfMatch, string? ContentRange, byte[] Body);
@@ -159,6 +160,8 @@ public class PlanWriteTests
                     return FakeGraphHandler.Status(HttpStatusCode.InternalServerError);
                 case Upload.Conflict:
                     return FakeGraphHandler.Status(HttpStatusCode.Conflict);
+                case Upload.Locked:
+                    return FakeGraphHandler.Status(HttpStatusCode.Locked);
                 case Upload.AnswerLostBeforeSaving:
                     throw new HttpRequestException("connection reset");
             }
@@ -301,9 +304,8 @@ public class PlanWriteTests
 
     [Theory]
     [InlineData(HttpStatusCode.Forbidden)] // no write grant on this file
-    [InlineData(HttpStatusCode.Locked)] // checked out, or open with an exclusive lock
     [InlineData(HttpStatusCode.NotFound)]
-    public async Task No_write_right_or_a_locked_file_is_a_refusal(HttpStatusCode status)
+    public async Task No_write_right_is_a_refusal(HttpStatusCode status)
     {
         FakeSharePoint sharePoint = new() { SessionStatus = status };
         (GraphPlanDocumentStore store, _, _) = Store(sharePoint);
@@ -312,6 +314,24 @@ public class PlanWriteTests
 
         Assert.Equal(DocumentWriteOutcome.Refused, result.Outcome);
         Assert.Empty(sharePoint.Uploads);
+    }
+
+    [Theory]
+    [InlineData(true)] // checked out, or locked before the session opens
+    [InlineData(false)] // P8c on the tenant: the session opened, then the bytes were refused while Word for the web had the file open
+    public async Task A_locked_file_is_never_written_and_needs_no_reading_to_know_it(bool atSession)
+    {
+        FakeSharePoint sharePoint = atSession ? new() { SessionStatus = HttpStatusCode.Locked } : new() { UploadBehaviour = Upload.Locked };
+        byte[] before = sharePoint.Content;
+        (GraphPlanDocumentStore store, _, _) = Store(sharePoint);
+
+        DocumentWriteResult result = await WriteAsync(store, sharePoint.ETag);
+
+        Assert.Equal(DocumentWriteOutcome.Locked, result.Outcome);
+        Assert.Same(before, sharePoint.Content);
+        Assert.Equal(atSession ? 0 : 1, sharePoint.Uploads.Count());
+        Assert.Equal(1, sharePoint.Requests.Count(r => r.Uri.AbsolutePath.EndsWith("/content", StringComparison.Ordinal))); // no reconcile read
+        Assert.Equal(atSession ? 0 : 1, sharePoint.Requests.Count(r => r.Method == HttpMethod.Delete)); // the session is deleted
     }
 
     [Fact]
@@ -411,12 +431,50 @@ public class PlanWriteTests
     public void Write_check_builds_a_version_the_file_does_not_have(string current, string stale)
         => Assert.Equal(stale, WriteCheckCommand.StaleVersionOf(current));
 
+    [Fact]
+    public async Task A_write_given_up_before_sending_deletes_the_session_and_sends_no_byte()
+    {
+        FakeSharePoint sharePoint = new();
+        (_, GraphFileWriter writer, _) = Store(sharePoint);
+
+        UploadResult result = await writer.ReplaceAsync(
+            DriveId, ItemId, sharePoint.ETag, [1, 2, 3], CancellationToken.None, beforeUpload: _ => Task.FromResult(false));
+
+        Assert.Equal(UploadOutcome.NotSent, result.Outcome);
+        Assert.Single(sharePoint.Sessions);
+        Assert.Empty(sharePoint.Uploads);
+        Assert.Single(sharePoint.Requests, r => r.Method == HttpMethod.Delete && r.Uri == UploadUrl);
+    }
+
+    [Fact]
+    public async Task Write_check_race_uploads_only_after_a_save_is_seen_and_gives_up_without_one()
+    {
+        // The file's version as Graph reports it at each poll: unanswered once, unchanged, then a person's save.
+        Queue<string?> answers = new(["v3", null, "v3", "v4"]);
+        List<TimeSpan> waits = [];
+        Task Delay(TimeSpan wait, CancellationToken _)
+        {
+            waits.Add(wait);
+            return Task.CompletedTask;
+        }
+
+        TimeSpan? seen = await WriteCheckCommand.WaitForAnotherVersionAsync(
+            _ => Task.FromResult(answers.Dequeue()), "v3", TimeSpan.FromSeconds(60), Delay, CancellationToken.None);
+        TimeSpan? never = await WriteCheckCommand.WaitForAnotherVersionAsync(
+            _ => Task.FromResult<string?>("v3"), "v3", TimeSpan.FromSeconds(10), Delay, CancellationToken.None);
+
+        Assert.Equal(4 * WriteCheckCommand.PollEvery, seen);
+        Assert.Null(never);
+        Assert.Equal(4 + 5, waits.Count); // 10 s limit / 2 s polls = 5 polls, then it gives up
+    }
+
     [Theory]
     [InlineData(new string[0], "Session")]
     [InlineData(new[] { "--stale" }, "Stale")]
     [InlineData(new[] { "--item", "item-2" }, "OtherItem")]
     [InlineData(new[] { "--rewrite" }, "Rewrite")]
     [InlineData(new[] { "--race", "30" }, "Race")]
+    [InlineData(new[] { "--race-self" }, "RaceSelf")]
     [InlineData(new[] { "--race", "0" }, null)]
     [InlineData(new[] { "--race", "500" }, null)]
     [InlineData(new[] { "--item" }, null)]

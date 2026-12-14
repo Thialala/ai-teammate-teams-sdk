@@ -25,6 +25,8 @@ public static class ProposalText
 
     public const string RetryAfterFailedCheck = "PlanSync could not check the thread or the plan just now. Nothing was updated. Select Approve to try again.";
 
+    public const string RetryWhenClosed = "The launch plan is open for editing, so it could not be updated. Nothing was updated. Close it in Word, then select Approve again in a minute.";
+
     public const string OutcomeUncertain = "PlanSync could not confirm whether the launch plan was updated. Check the file's version history.";
 
     public const string Expired = "This proposal expired. Mention PlanSync to check the thread again.";
@@ -85,7 +87,7 @@ public static class ProposalText
         InvalidationReason.Conflicting => "The thread no longer agrees on this change. Nothing was updated.",
         InvalidationReason.DocumentChanged => "The plan changed since this proposal. Nothing was updated. Mention PlanSync to check the thread again.",
         InvalidationReason.Superseded => "A newer proposal replaced this one.",
-        InvalidationReason.WriteRefused => "The launch plan could not be updated: the file is protected, locked or no longer shared with PlanSync.",
+        InvalidationReason.WriteRefused => "The launch plan could not be updated: the file is protected or no longer shared with PlanSync.",
         InvalidationReason.NoLongerSupported => "The thread no longer leads to exactly these changes. Nothing was updated.",
         _ => "This proposal is no longer valid. Nothing was updated.",
     };

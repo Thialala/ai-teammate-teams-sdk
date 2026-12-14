@@ -37,6 +37,9 @@ public sealed record CardStatus(
     /// <summary>The last check could not be made (model or Graph unreachable): nothing was written, the approver may click again.</summary>
     public static CardStatus PendingAfterFailedCheck() => new(CardPhase.Pending, ProposalText.RetryAfterFailedCheck, ApproveEnabled: true);
 
+    /// <summary>The plan is open for editing in Word (locked): nothing was written, the approver may click again once it is closed.</summary>
+    public static CardStatus PendingWhileLocked() => new(CardPhase.Pending, ProposalText.RetryWhenClosed, ApproveEnabled: true);
+
     public static CardStatus Applying() => new(CardPhase.Applying, ProposalText.Applying);
 
     public static CardStatus Approved(string? approverName, DateTimeOffset at, string? versionLabel)

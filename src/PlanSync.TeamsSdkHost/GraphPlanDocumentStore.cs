@@ -37,7 +37,8 @@ internal sealed class GraphPlanDocumentStore(GraphFileReader files, GraphFileWri
     ///   3. upload, If-Match = the proposal's version (checked by SharePoint)
     ///        replaced                                                         -> Written
     ///        412 / 409                                                        -> VersionConflict
-    ///        no right, locked, gone                                           -> Refused
+    ///        no right, gone                                                   -> Refused
+    ///        423: open for editing in Word, or checked out                    -> Locked (nothing written, approve again later)
     ///        session not opened                                               -> NotWritten
     ///        answer lost after sending                                        -> 4. reconcile
     ///   4. read the file again (never upload again)
@@ -105,6 +106,7 @@ internal sealed class GraphPlanDocumentStore(GraphFileReader files, GraphFileWri
             UploadOutcome.Replaced => new DocumentWriteResult(DocumentWriteOutcome.Written, upload.NewVersionId),
             UploadOutcome.PreconditionFailed => new DocumentWriteResult(DocumentWriteOutcome.VersionConflict, null),
             UploadOutcome.Refused => new DocumentWriteResult(DocumentWriteOutcome.Refused, null),
+            UploadOutcome.Locked => new DocumentWriteResult(DocumentWriteOutcome.Locked, null),
             UploadOutcome.NotSent => new DocumentWriteResult(DocumentWriteOutcome.NotWritten, null),
             _ => await ReconcileAsync(binding, expectedVersionId, edits, ct),
         };

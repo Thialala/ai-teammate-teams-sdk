@@ -14,8 +14,14 @@ public enum UploadOutcome
     /// <summary>The file is no longer at the expected version (HTTP 412, or 409 on the upload): nothing was written.</summary>
     PreconditionFailed,
 
-    /// <summary>No right to write this file, or it is locked or gone (401, 403, 404, 423): nothing was written.</summary>
+    /// <summary>No right to write this file, or it is gone (401, 403, 404): nothing was written.</summary>
     Refused,
+
+    /// <summary>
+    /// The file is locked (423): open for editing in Word, or checked out. Nothing was written. P8c showed that Word for
+    /// the web's lock does not stop the session from opening: SharePoint refuses the bytes themselves.
+    /// </summary>
+    Locked,
 
     /// <summary>The upload session could not be opened (network, throttling, unexpected answer): no byte was sent.</summary>
     NotSent,
@@ -37,9 +43,9 @@ public sealed record SessionProbe(UploadOutcome? Refusal, int? Status, bool Canc
 /// Replaces the bytes of ONE file through Microsoft Graph, only if it is still at the expected version (P8, ADR 0005).
 /// <code>
 ///   1. POST drives/{drive}/items/{item}/createUploadSession   If-Match: {expected eTag}    the SERVICE checks the version
-///        412 -> PreconditionFailed      401/403/404/423 -> Refused      anything else -> NotSent (no byte sent)
+///        412 -> PreconditionFailed      401/403/404 -> Refused      423 -> Locked      anything else -> NotSent (no byte sent)
 ///   2. PUT {uploadUrl}                                          the whole file in one range, WITHOUT the Graph token
-///        200/201 -> Replaced (new eTag)  409/412 -> PreconditionFailed  anything else -> Uncertain (never sent again)
+///        200/201 -> Replaced (new eTag)  409/412 -> PreconditionFailed  423 -> Locked  anything else -> Uncertain (never sent again)
 /// </code>
 /// Why an upload session rather than <c>PUT /content</c>: the session's <c>If-Match</c> is the documented, service-side
 /// version guard. Its limit: the version is checked when the session OPENS; the window until the bytes arrive (a second
@@ -89,7 +95,8 @@ public sealed class GraphFileWriter
 
     /// <param name="beforeUpload">
     /// Runs after the session is open and before the bytes are sent. Only <c>write-check --race</c> uses it (to let a person
-    /// edit the file in that window); the pilot passes nothing.
+    /// edit the file in that window); the pilot passes nothing. Returning false gives up: the session is deleted and no
+    /// byte is sent (<see cref="UploadOutcome.NotSent"/>).
     /// </param>
     public async Task<UploadResult> ReplaceAsync(
         string driveId,
@@ -97,7 +104,7 @@ public sealed class GraphFileWriter
         string expectedVersionId,
         byte[] content,
         CancellationToken ct,
-        Func<CancellationToken, Task>? beforeUpload = null)
+        Func<CancellationToken, Task<bool>>? beforeUpload = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(expectedVersionId);
         if (content.Length is 0 or > MaxSingleUploadBytes)
@@ -111,9 +118,10 @@ public sealed class GraphFileWriter
             return session.Failure!;
         }
 
-        if (beforeUpload is not null)
+        if (beforeUpload is not null && !await beforeUpload(ct))
         {
-            await beforeUpload(ct);
+            await TryCancelAsync(session.Url);
+            return new UploadResult(UploadOutcome.NotSent);
         }
 
         UploadResult result = await PutAsync(session.Url, content, ct);
@@ -194,7 +202,12 @@ public sealed class GraphFileWriter
                     return new UploadSession(null, new UploadResult(UploadOutcome.PreconditionFailed, Status: status));
                 }
 
-                if (response.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden or HttpStatusCode.NotFound or HttpStatusCode.Locked)
+                if (response.StatusCode == HttpStatusCode.Locked)
+                {
+                    return new UploadSession(null, new UploadResult(UploadOutcome.Locked, Status: status));
+                }
+
+                if (response.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden or HttpStatusCode.NotFound)
                 {
                     return new UploadSession(null, new UploadResult(UploadOutcome.Refused, Status: status));
                 }
@@ -227,9 +240,14 @@ public sealed class GraphFileWriter
                     : new UploadResult(UploadOutcome.Replaced, etag, status);
             }
 
-            return response.StatusCode is HttpStatusCode.Conflict or HttpStatusCode.PreconditionFailed
-                ? new UploadResult(UploadOutcome.PreconditionFailed, Status: status)
-                : new UploadResult(UploadOutcome.Uncertain, Status: status);
+            // 423: SharePoint refused the bytes because the file is locked (P8c: open in Word for the web). A refusal,
+            // so nothing was written: no need to read the file to find out.
+            return response.StatusCode switch
+            {
+                HttpStatusCode.Conflict or HttpStatusCode.PreconditionFailed => new UploadResult(UploadOutcome.PreconditionFailed, Status: status),
+                HttpStatusCode.Locked => new UploadResult(UploadOutcome.Locked, Status: status),
+                _ => new UploadResult(UploadOutcome.Uncertain, Status: status),
+            };
         }
         catch (HttpRequestException)
         {

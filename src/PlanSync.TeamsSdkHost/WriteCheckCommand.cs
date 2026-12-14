@@ -15,15 +15,23 @@ namespace PlanSync.TeamsSdkHost;
 ///   write-check --stale            same, with an OLD version                  -> expected 412: the service checks versions
 ///   write-check --item &lt;id&gt;        same, on another file of the same library  -> expected 403/404: one file, not the library
 ///   write-check --rewrite          uploads the SAME bytes again               -> one new version, same content (proof a)
-///   write-check --race &lt;seconds&gt;   opens the session, waits while a person saves a throwaway edit, then uploads
-///                                  -> shows whether the version is checked again when the bytes arrive (the window)
+///   write-check --race &lt;seconds&gt;   opens the session, waits until a person's save changes the file's version (polled),
+///                                  then uploads -> shows whether the version is checked again when the bytes arrive
+///   write-check --race-self        opens session A, lets the app itself write the same bytes through session B, then
+///                                  sends A -> the same question for a writer that holds no lock (P8c: Word does)
 /// </code>
-/// The first three never change the file. <c>--rewrite</c> and <c>--race</c> create a version; run them only when the
-/// write grant has been approved (P8c). <c>--race</c> discards the person's throwaway edit if the window exists.
+/// The first three never change the file. <c>--rewrite</c>, <c>--race</c> and <c>--race-self</c> create versions; run
+/// them only when the write grant has been approved (P8c). <c>--race</c> discards the person's throwaway edit if the
+/// window exists, and uploads nothing if no save is seen in time. <c>--race-self</c> only ever sends the current bytes.
 /// </summary>
 internal static partial class WriteCheckCommand
 {
     public const string Name = "write-check";
+
+    /// <summary>How often <c>--race</c> asks Graph whether the file's version changed.</summary>
+    internal static readonly TimeSpan PollEvery = TimeSpan.FromSeconds(2);
+
+    internal const int MaxRaceSeconds = 300;
 
     internal enum Mode
     {
@@ -32,6 +40,7 @@ internal static partial class WriteCheckCommand
         OtherItem,
         Rewrite,
         Race,
+        RaceSelf,
     }
 
     internal sealed record Request(Mode Mode, string? OtherItem = null, int RaceSeconds = 0);
@@ -40,7 +49,7 @@ internal static partial class WriteCheckCommand
     {
         if (TryParse(args) is not { } request)
         {
-            Console.Error.WriteLine($"Usage: {Name} [--stale | --item <another item ID in the same drive> | --rewrite | --race <1-120 seconds>]");
+            Console.Error.WriteLine($"Usage: {Name} [--stale | --item <another item ID in the same drive> | --rewrite | --race <1-{MaxRaceSeconds} seconds> | --race-self]");
             return ExitCodes.InvalidConfiguration;
         }
 
@@ -121,25 +130,89 @@ internal static partial class WriteCheckCommand
                 return await ReportUploadAsync(upload, binding, current, reader, writer, ct);
             }
 
+            case Mode.RaceSelf:
+            {
+                // Session A is open on version V. Write B (same bytes, its own session, also If-Match V) makes it V+1.
+                // Then A's bytes arrive: does SharePoint check V again now, or only when A's session opened?
+                UploadResult b = new(UploadOutcome.NotSent);
+                UploadResult a = await writer.ReplaceAsync(
+                    binding.DriveId, binding.ItemId, current.VersionId, current.Content, ct,
+                    beforeUpload: async wait =>
+                    {
+                        b = await writer.ReplaceAsync(binding.DriveId, binding.ItemId, current.VersionId, current.Content, wait);
+                        Console.WriteLine($"{Name}: write B (inside A's window) upload={b.Outcome} status={b.Status?.ToString() ?? "none"}");
+                        return b.Outcome == UploadOutcome.Replaced; // otherwise nothing changed in the window: A is not sent
+                    });
+                Console.WriteLine((b.Outcome, a.Outcome) switch
+                {
+                    (UploadOutcome.Replaced, UploadOutcome.Replaced) => $"{Name}: race=window-exists (A was accepted after B changed the version)",
+                    (UploadOutcome.Replaced, UploadOutcome.PreconditionFailed) => $"{Name}: race=guarded-at-upload (A was refused after B changed the version)",
+                    (UploadOutcome.NotSent, _) when b.Status == 409 => $"{Name}: race=one-session-at-a-time (SharePoint refused session B while A was open)",
+                    _ => $"{Name}: race=inconclusive",
+                });
+                return await ReportUploadAsync(a, binding, current, reader, writer, ct, raceMode: true);
+            }
+
             default:
             {
+                TimeSpan? editSeenAfter = null;
                 UploadResult upload = await writer.ReplaceAsync(
                     binding.DriveId, binding.ItemId, current.VersionId, current.Content, ct,
                     beforeUpload: async wait =>
                     {
-                        Console.WriteLine($"{Name}: session open. Make a throwaway edit in the plan and save it within {request.RaceSeconds} s.");
-                        await Task.Delay(TimeSpan.FromSeconds(request.RaceSeconds), wait);
-                        Console.WriteLine($"{Name}: uploading now.");
+                        Console.WriteLine($"{Name}: session open. Save a throwaway edit in the plan now (waiting up to {request.RaceSeconds} s).");
+                        editSeenAfter = await WaitForAnotherVersionAsync(
+                            poll => reader.TryReadVersionIdAsync(binding.DriveId, binding.ItemId, poll),
+                            current.VersionId,
+                            TimeSpan.FromSeconds(request.RaceSeconds),
+                            Task.Delay,
+                            wait);
+                        Console.WriteLine(editSeenAfter is { } after
+                            ? $"{Name}: edit seen after about {after.TotalSeconds:0} s; uploading now."
+                            : $"{Name}: no edit seen; nothing is uploaded and the session is deleted.");
+                        return editSeenAfter is not null;
                     });
+                if (editSeenAfter is null)
+                {
+                    Console.WriteLine($"{Name}: race=no-edit-seen upload={upload.Outcome} graphRequests={writer.RequestCount}");
+                    return ExitCodes.WriteCheckUnexpected;
+                }
+
                 Console.WriteLine(upload.Outcome switch
                 {
                     UploadOutcome.Replaced => $"{Name}: race=window-exists (the version is checked when the session opens, not when the bytes arrive)",
                     UploadOutcome.PreconditionFailed => $"{Name}: race=guarded-at-upload (the upload was refused after the edit)",
+                    UploadOutcome.Locked => $"{Name}: race=locked-at-upload (the person's editing session locks the file: the upload was refused)",
                     _ => $"{Name}: race=inconclusive",
                 });
                 return await ReportUploadAsync(upload, binding, current, reader, writer, ct, raceMode: true);
             }
         }
+    }
+
+    /// <summary>
+    /// <c>--race</c>: asks for the file's version every <see cref="PollEvery"/> until it is no longer
+    /// <paramref name="version"/> (a person saved). Returns roughly how long that took, or null when no save was seen
+    /// within <paramref name="limit"/>. An unanswered poll counts as "not changed yet".
+    /// </summary>
+    internal static async Task<TimeSpan?> WaitForAnotherVersionAsync(
+        Func<CancellationToken, Task<string?>> readVersion,
+        string version,
+        TimeSpan limit,
+        Func<TimeSpan, CancellationToken, Task> delay,
+        CancellationToken ct)
+    {
+        for (TimeSpan waited = TimeSpan.Zero; waited < limit;)
+        {
+            await delay(PollEvery, ct);
+            waited += PollEvery;
+            if (await readVersion(ct) is { } now && now != version)
+            {
+                return waited;
+            }
+        }
+
+        return null;
     }
 
     private static int Report(SessionProbe probe, UploadOutcome? expected, GraphFileWriter writer)
@@ -201,8 +274,9 @@ internal static partial class WriteCheckCommand
         [] => new Request(Mode.Session),
         ["--stale"] => new Request(Mode.Stale),
         ["--rewrite"] => new Request(Mode.Rewrite),
+        ["--race-self"] => new Request(Mode.RaceSelf),
         ["--item", var item] when !string.IsNullOrWhiteSpace(item) => new Request(Mode.OtherItem, OtherItem: item.Trim()),
-        ["--race", var s] when int.TryParse(s, out int seconds) && seconds is >= 1 and <= 120 => new Request(Mode.Race, RaceSeconds: seconds),
+        ["--race", var s] when int.TryParse(s, out int seconds) && seconds is >= 1 and <= MaxRaceSeconds => new Request(Mode.Race, RaceSeconds: seconds),
         _ => null,
     };
 

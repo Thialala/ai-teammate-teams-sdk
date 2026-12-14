@@ -78,6 +78,12 @@ public enum ApprovalOutcome
     NotVerifiable,
 
     /// <summary>
+    /// The file is open for editing in Word (or checked out), so SharePoint refused the write (423): nothing was written.
+    /// The proposal is pending again; the card asks to close the plan and approve again.
+    /// </summary>
+    Locked,
+
+    /// <summary>
     /// Nobody knows whether the file was replaced (the write's answer was lost and reading the file could not tell).
     /// The proposal is never retried; the card asks a person to check the file's version history.
     /// </summary>

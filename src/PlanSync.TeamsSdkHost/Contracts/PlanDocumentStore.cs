@@ -76,8 +76,14 @@ public enum DocumentWriteOutcome
     /// <summary>The file holds other values than the ones the proposal was based on.</summary>
     CurrentValueMismatch,
 
-    /// <summary>Protected, locked or no access: the app stays proposal-only.</summary>
+    /// <summary>Protected or no access: the app stays proposal-only.</summary>
     Refused,
+
+    /// <summary>
+    /// The file is open for editing in Word or checked out (HTTP 423, observed in P8c): nothing was written.
+    /// Unlike <see cref="Refused"/> it goes away by itself once the file is closed, so an approver may click again.
+    /// </summary>
+    Locked,
 
     /// <summary>
     /// The replacement did not happen, and a read PROVES the file is unchanged (for example the service was unreachable).

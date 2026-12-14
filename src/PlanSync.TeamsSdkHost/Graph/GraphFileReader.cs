@@ -100,6 +100,25 @@ public sealed class GraphFileReader
     }
 
     /// <summary>
+    /// The file's current version (eTag) without downloading it, for <c>write-check --race</c>.
+    /// Null when Graph does not answer usefully this time. Never throws (except on cancellation).
+    /// </summary>
+    public async Task<string?> TryReadVersionIdAsync(string driveId, string itemId, CancellationToken ct)
+    {
+        try
+        {
+            string token = await tokens.GetAccessTokenAsync(ct);
+            string path = $"drives/{Uri.EscapeDataString(driveId)}/items/{Uri.EscapeDataString(itemId)}?$select=eTag";
+            using JsonDocument item = await GetJsonAsync(path, token, ct);
+            return ETagOf(item.RootElement);
+        }
+        catch (Exception e) when (e is not OperationCanceledException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>
     /// Best effort (P8): the label of the newest version ("3.0"), as people see it in the file's version history.
     /// Null when the app may not list the versions, or the answer is not a plain "major.minor" label. Never throws.
     /// </summary>

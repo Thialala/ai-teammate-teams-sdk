@@ -223,6 +223,12 @@ public sealed class ApprovalFlow(
                 await ShowAsync(proposal, CardStatus.PendingAfterFailedCheck(), ct);
                 return new ApprovalResult(ApprovalOutcome.NotVerifiable);
 
+            case DocumentWriteOutcome.Locked:
+                // Someone has the plan open in Word: SharePoint refused, nothing was written. Same rule: a person clicks again.
+                proposals.Release(proposal.ProposalId);
+                await ShowAsync(proposal, CardStatus.PendingWhileLocked(), ct);
+                return new ApprovalResult(ApprovalOutcome.Locked);
+
             case DocumentWriteOutcome.Unknown:
                 // The proposal stays "Applying" for good: it is never retried. A person checks the version history.
                 await ShowAsync(proposal, CardStatus.Closed(ProposalText.OutcomeUncertain), ct);

@@ -1,19 +1,19 @@
-# Guide de lecture — ce qui a été construit en P8a et prouvé en P8b
+# Guide de lecture — ce qui a été construit en P8a et prouvé en P8b et P8c
 
-*Version du 14/12/2026. Ce guide décrit ce qui existe dans le dépôt après P8a et P8b : la carte de proposition, les boutons Review et Approve, et l'écriture gardée du plan. Tout est prouvé **hors ligne** ; la carte et les clics sont aussi prouvés **sur le tenant, sans écriture** (P8b). Lisez d'abord [`Guide-de-lecture-P7.md`](./Guide-de-lecture-P7.md) (étapes de progression). Décisions : [`adr/0012-card-approval-and-guarded-write.md`](./adr/0012-card-approval-and-guarded-write.md) et [`adr/0005-word-write-access-and-concurrency.md`](./adr/0005-word-write-access-and-concurrency.md).*
+*Version du 15/12/2026. Ce guide décrit ce qui existe dans le dépôt après P8a, P8b et P8c : la carte de proposition, les boutons Review et Approve, et l'écriture gardée du plan. Tout est prouvé **hors ligne**. Sur le tenant, la carte et les clics sont prouvés sans écriture (P8b), et l'écriture gardée par `write-check` (P8c). Lisez d'abord [`Guide-de-lecture-P7.md`](./Guide-de-lecture-P7.md) (étapes de progression). Décisions : [`adr/0012-card-approval-and-guarded-write.md`](./adr/0012-card-approval-and-guarded-write.md) et [`adr/0005-word-write-access-and-concurrency.md`](./adr/0005-word-write-access-and-concurrency.md).*
 
 ## 1. Où on en est, honnêtement
 
-| Prouvé hors ligne (tests) | Prouvé sur le tenant, sans écriture (P8b, 14/12/2026) | Pas encore prouvé |
+| Prouvé hors ligne (tests) | Prouvé sur le tenant (P8b sans écriture, P8c avec `write-check`) | Pas encore prouvé |
 |---|---|---|
 | La réponse à une mention est une **carte** : tableau Change \| Current \| Proposed, Review, Approve (désactivé tant que les écritures le sont) | La carte clôt le plan de progression ; Approve grisé et inerte quand les écritures sont coupées | — |
 | Un bouton ne porte que son verbe et l'identifiant opaque ; aucune valeur venue des gens ne devient Markdown | Les clics arrivent par le Socket Mode, avec `replyChain`, mais **sans** GUID d'équipe (défaut trouvé, corrigé) | — |
 | Un clic est lu dans l'Activity authentifiée ; non-approbateur, autre fil, autre carte, carte expirée → réponse privée, rien d'autre | « Only the plan's approvers can approve these updates. » pour un non-approbateur | l'affichage de l'accusé « PlanSync is posting the review… » |
 | Review : publiée une fois, dans le fil, sur les messages tels qu'ils sont maintenant ; message modifié → proposition fermée | Revue publiée avec les citations et le lien ; message modifié → **carte remplacée pour tout le monde**, sans boutons | — |
-| Approve : une seule écriture même avec 64 clics simultanés, ou deux approbations de deux fils ; tout est revérifié avant d'écrire | — | le droit `write` sur le seul fichier (P8c), puis une vraie approbation (P8d) |
-| Écriture : session d'envoi avec `If-Match`, `412` respecté, jeton jamais envoyé à l'URL d'envoi, issue incertaine tranchée par relecture | — | la fenêtre entre l'ouverture de la session et l'envoi (`write-check --race`) ; l'historique des versions avec ce droit |
+| Approve : une seule écriture même avec 64 clics simultanés, ou deux approbations de deux fils ; tout est revérifié avant d'écrire | — | une vraie approbation depuis Teams (P8d) |
+| Écriture : session d'envoi avec `If-Match`, `412` respecté, jeton jamais envoyé à l'URL d'envoi, issue incertaine tranchée par relecture ; fichier ouvert dans Word (`423`) → rien écrit, Approve revient | Rôle `write` sur le seul fichier : session ouverte, `412` sur version périmée, voisin `404`, une réécriture = une version ; Word ouvert pendant l'envoi → `423` (défaut trouvé, corrigé) ; seconde session → `409` ; historique lisible | un auteur sans verrou ni session dans les millisecondes de la fenêtre (non mesuré, restaurable) |
 
-493 tests passent (79 de plus qu'à la fin de P7, en comptant les nouveaux cas des fichiers existants). **Rien n'a encore été écrit dans le plan** : P8c et P8d suivent, chacune sur votre accord.
+498 tests passent. **Aucune valeur du plan n'a encore été changée** : P8c n'a renvoyé que des octets identiques. P8d suit, sur votre accord.
 
 ## 2. Le chemin d'un clic
 
@@ -77,6 +77,7 @@ Tests à lire ensuite : `CardTests` (cartes), `CardActionTests` (clic, lecture d
 - **Le jeton Graph n'est jamais envoyé à l'URL d'envoi** : elle est pré-authentifiée et peut être hors de `graph.microsoft.com`.
 - **Une issue incertaine se tranche en lisant** : renvoyer à l'aveugle pourrait écrire deux fois, ou écraser une modification faite entre-temps.
 - **`Unknown` ne se réessaie jamais** : mieux vaut demander à une personne de regarder l'historique que risquer une seconde écriture.
+- **`Locked` n'est pas `Unknown`** : un `423` est un refus de SharePoint, donc on sait que rien n'a été écrit, sans relire. C'est passager (quelqu'un a le plan ouvert dans Word) : la carte le dit et Approve revient (trouvé en P8c).
 - **La version affichée est « au mieux »** : l'écriture est réussie même si l'historique est illisible.
 - **Review ne lit pas le plan** : elle montre des messages du fil et un lien, rien de plus ; elle ne cite jamais un message qui a changé.
 
@@ -96,8 +97,8 @@ Pour voir la règle « jamais deux écritures », regardez `A_card_that_cannot_b
 | Étape | Ce qui change sur le tenant | Profil / commande | Attendu | État |
 |---|---|---|---|---|
 | **P8b** | rien (un faux approbateur dans vos user-secrets) | `PlanSync-Socket`, puis `PlanSync-Write` | carte ; Approve grisé puis refusé ; revue dans le fil ; carte fermée après modification d'un message | ✅ 14/12/2026 (ADR 0012) |
-| **P8c** | le rôle de l'application sur le **seul** fichier du plan passe de `read` à `write` (vous le faites, retour arrière : repasser à `read`) | `write-check`, `--stale`, `--item <voisin>`, `--rewrite`, `--race <s>` | session ouverte ; `412` ; voisin refusé ; une version de plus, même contenu ; fenêtre mesurée | à faire |
-| **P8d** | votre identifiant d'objet comme approbateur | `PlanSync-Write` | carte « Approved by … », « Launch plan updated. » avec version et lien ; plan modifié à la main entre-temps → « The plan changed … » ; version précédente restaurable | à faire |
+| **P8c** | le rôle de l'application sur le **seul** fichier du plan passe de `read` à `write` (vous le faites, retour arrière : repasser à `read`) | `write-check`, `--stale`, `--item <voisin>`, `--rewrite`, `--race <s>`, `--race-self` | session ouverte ; `412` ; voisin refusé ; une version de plus, même contenu ; fenêtre mesurée | ✅ 14-15/12/2026 (ADR 0012) : tout comme attendu, sauf `--race` → `423` (Word verrouille ; défaut de classement corrigé) et `--race-self` → `409` |
+| **P8d** | votre identifiant d'objet comme approbateur | `PlanSync-Write` | carte « Approved by … », « Launch plan updated. » avec version et lien ; plan ouvert dans Word → « … open for editing … », puis nouvel Approve ; plan modifié à la main entre-temps → « The plan changed … » ; version précédente restaurable | à faire |
 
 Pour rejouer P8b sur un **fil neuf** (le plus lisible), hôte démarré **avant** de poster :
 
@@ -121,3 +122,4 @@ Retour arrière à tout moment : le profil `PlanSync-Socket` (écritures désact
 - **`eTag`** : l'identifiant de version technique d'un fichier ; il change à chaque enregistrement.
 - **Numéro de version** (« 2.0 ») : celui que les gens voient dans l'historique des versions de SharePoint.
 - **`NotWritten` / `Unknown`** : rien écrit, prouvé par une relecture / impossible de savoir ; dans le second cas, on ne réessaie jamais.
+- **`Locked`** (`423`) : le fichier est ouvert dans Word ou extrait ; SharePoint refuse l'envoi, rien n'est écrit.

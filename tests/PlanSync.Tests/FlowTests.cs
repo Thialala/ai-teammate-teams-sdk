@@ -441,6 +441,27 @@ public class FlowTests
     }
 
     [Fact]
+    public async Task When_the_plan_is_open_in_word_nothing_is_written_and_approve_comes_back_with_the_reason()
+    {
+        FlowHarness harness = WithThreadA();
+        ChangeProposal proposal = await ProposeAsync(harness);
+        harness.Documents.NextWriteOutcome = DocumentWriteOutcome.Locked;
+
+        ApprovalResult first = await harness.ApproveAsync(FlowHarness.ClickOn(proposal));
+
+        Assert.Equal(ApprovalOutcome.Locked, first.Outcome);
+        Assert.Equal(ProposalState.Pending, harness.Proposals.StateOf(proposal.ProposalId));
+        Assert.Contains(ProposalText.RetryWhenClosed, harness.Transport.Updates[^1].Payload.Text, StringComparison.Ordinal);
+        using (JsonDocument card = CardOf(harness.Transport.Updates[^1]))
+        {
+            Assert.True(card.RootElement.TryGetProperty("actions", out _));
+        }
+
+        Assert.Equal(ApprovalOutcome.Written, (await harness.ApproveAsync(FlowHarness.ClickOn(proposal))).Outcome);
+        Assert.Equal(1, harness.Documents.WriteCount);
+    }
+
+    [Fact]
     public async Task An_uncertain_write_is_never_retried_and_the_card_says_to_check_the_history()
     {
         FlowHarness harness = WithThreadA();
