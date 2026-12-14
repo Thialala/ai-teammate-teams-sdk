@@ -1,7 +1,6 @@
 # ADR 0012 — Carte de proposition, Review, Approve et écriture gardée du plan (P8)
 
-**Statut :** accepté pour la partie **hors ligne** (P8a, 491 tests, 14/12/2026). **Rien n'est encore prouvé sur le tenant.** Les preuves suivent, chacune sur votre accord :
-- **P8b** : carte, clics et refus privés, écritures **désactivées** ;
+**Statut :** accepté. **Prouvé hors ligne** (P8a, 493 tests) et **en partie sur le tenant** (P8b, 14/12/2026, écritures désactivées puis approbateur fictif) : carte acceptée comme clôture du plan de progression, Approve grisé, clics reçus par le Socket Mode, revue publiée dans le fil, refus privé d'un non-approbateur, carte remplacée pour tout le monde quand une preuve a changé. La preuve a révélé un défaut, corrigé : Teams n'envoie pas le GUID de l'équipe avec un clic (décision 3). Voir « Preuve réelle ». Restent, chacune sur votre accord :
 - **P8c** : droit `write` sur le seul fichier du plan, puis `write-check` (session, version périmée, fichier voisin, réécriture, course) ;
 - **P8d** : approbation de bout en bout.
 
@@ -57,14 +56,15 @@ L'identifiant du message de la carte est enregistré (`ChangeProposal.CardId`). 
 
 | Élément | Source | Refus si |
 |---|---|---|
-| tenant, équipe (`team.aadGroupId`), canal | `channelData` | absent, ou conversation qui n'est pas un canal |
+| tenant, canal | `channelData` | absent, ou conversation qui n'est pas un canal |
+| équipe (GUID) | `channelData.team.aadGroupId` ; **à défaut** (cas réel des clics, P8b), l'équipe du canal lié, **seulement** si le clic vient exactement de ce canal (`channel.id`, comparaison exacte) dans ce tenant. Un identifiant de canal n'appartient qu'à une équipe : rien n'est deviné. Le journal dit `team from Activity` ou `team from BoundChannel`. | absent et canal différent du canal lié |
 | racine du fil | `replyChain.id`, sinon `conversation.id` exactement de la forme `{canal};messageid={chiffres}` | absente ou forme inattendue (jamais devinée) |
 | message de la carte | `replyToId` | absent |
 | personne | `from.aadObjectId` (identifiant d'objet Entra) | absent → le clic est lu, mais ne sera jamais celui d'un approbateur |
 | nom | `from.name` | affichage seulement, jamais une autorisation |
 | verbe, proposition | `Action.Execute` : `verb`, `data.proposal` | verbe autre que `review` / `approve` exactement ; identifiant mal formé |
 
-Le journal indique d'où vient la racine (`thread root from ReplyChain` ou `ConversationId`) : la preuve P8b dira laquelle Teams envoie.
+Le journal indique d'où viennent la racine (`thread root from ReplyChain` ou `ConversationId`) et l'équipe. Un clic rejeté est journalisé avec sa **forme** (`InboundCardActionReader.ShapeOf` : quels champs sont présents, `yes`/`no`, jamais une valeur).
 
 ### 4. Réponse immédiate et privée ; le travail en arrière-plan dans la file du fil
 Teams attend la réponse à un clic en quelques secondes ; les vérifications appellent Graph et le modèle. Le clic est donc coupé en deux (`CardActionRunner`) :
@@ -165,13 +165,48 @@ Elle n'imprime que des codes et des statuts HTTP (jamais une valeur du plan, un 
 - Une issue `Unknown` demande une vérification humaine de l'historique ; c'est le prix de la règle « jamais deux écritures ».
 - Le nom affiché sur la carte vient de Teams au moment du clic ; seul l'identifiant d'objet a servi à autoriser.
 
+## Preuve réelle
+
+### P8b — carte et clics, sans écriture (14/12/2026)
+Canal pilote, fil A (celui de P6 et P7), extracteur à règles. Un **approbateur fictif** (GUID inventé) dans les user-secrets : votre compte n'est pas approbateur ; le fichier reste en lecture seule (rôle `read`). Rien ne pouvait être écrit.
+
+| Étape | Profil | Vu dans Teams | Journal |
+|---|---|---|---|
+| 1. Mention | `PlanSync-Socket` (écritures off) | carte « Launch plan updates », tableau, Approve **grisé** (le clic ne fait rien) | `Proposal (Proposed), changes=2, progress=Completed` (18,5 s) : la carte clôt le plan de progression |
+| 2. Review | `PlanSync-Socket` | « This action is not available here. », pas de revue | `Card click rejected (NoTeam)` ×2 : **défaut** |
+| 3. Après correctif : Review sur la carte d'avant le redémarrage | `PlanSync-Socket` | — | `Card Review … Refused.UnknownProposal (thread root from ReplyChain, team from BoundChannel)` |
+| 4. Nouvelle mention, Review | `PlanSync-Socket` | message privé, puis « Review of the suggested launch plan updates » dans le fil : les deux changements, la source et la confirmation citées, « Open the launch plan » ouvre le plan | `card Review -> Posted` (3,2 s) |
+| 5. Nouvelle mention, Approve | `PlanSync-Write` (écritures on, approbateur fictif) | « Only the plan's approvers can approve these updates. », la carte ne change pas | `Card Approve … Refused.NotAnApprover` ×4 |
+| 6. Même mention répétée | `PlanSync-Write` | aucune nouvelle carte | `Silent (AlreadyProposed)` |
+
+**Test complet sur un fil neuf** (même session, profil `PlanSync-Write`, approbateur fictif), messages postés par vous :
+
+| # | Action | Vu dans Teams | Journal |
+|---|---|---|---|
+| 1-2 | nouveau post « We need to move the beta launch to November 10. The pilot will also be limited to two regions. », puis réponse « Agreed. » | rien | `notTriggered=2` |
+| 3 | mention choisie dans la liste | indicateur, puis la carte : « I found two differences… », `Beta launch: November 3 → November 10`, `Pilot regions: 3 → 2`, Review et Approve (cliquable) | `Proposal (Proposed), changes=2, progress=Completed` (9,5 s) |
+| 4 | Approve | « Only the plan's approvers can approve these updates. », carte inchangée | `Refused.NotAnApprover` |
+| 5-6 | premier message modifié (« … Thanks. »), puis Review | **la carte est remplacée pour tout le monde** : tableau, note « A message this proposal relies on was edited or deleted. Nothing was updated. Mention PlanSync to check the thread again. », plus de boutons ; aucune revue publiée | `card Review -> Invalidated` (3,9 s) |
+
+**Ce que la preuve a appris :**
+1. **Les clics arrivent par le Socket Mode**, avec `channelData.replyChain.id` (racine du fil) et `replyToId` (le message de la carte).
+2. **Teams n'envoie pas `team.aadGroupId` avec un clic**, alors qu'il l'envoie avec un message. Le lecteur rejetait donc tous les clics (`NoTeam`). Correctif (décision 3) : l'équipe du canal lié, pour un clic venu exactement de ce canal et de ce tenant ; tests `Without_a_team_guid_the_team_is_the_bound_channel_team_for_a_click_from_that_channel_only` et `The_shape_of_a_click_names_what_is_present_never_a_value`.
+3. `isEnabled=false` est respecté : Approve est grisé et inerte.
+4. Teams accepte une carte comme réponse qui clôt le plan de progression : le repli de la décision 2 n'a pas servi.
+5. **`UpdateActivity` avec l'identifiant du canal (sans suffixe de fil) remplace la carte pour tout le monde.**
+6. Un message modifié est détecté au clic sur Review : la proposition est fermée au lieu d'être citée.
+
+**Pas encore prouvé :** l'affichage du message privé « PlanSync is posting the review in this thread. » (non vu, alors que les refus s'affichent ; hypothèse non prouvée : la carte, remplacée moins de 4 s après, masque ce bandeau) et de « This proposal expired… » (le journal montre la réponse envoyée). Toujours pas de second compte.
+
+Pendant la session, le Socket Mode a perdu plusieurs fois ses trois régions (réseau) ; il s'est reconnecté seul, sans perte observée.
+
 ## Ce qui reste à prouver sur le tenant
 | Question | Preuve |
 |---|---|
-| Les clics `Action.Execute` arrivent-ils par le Socket Mode ? `replyChain` est-il présent ? | P8b, journal `thread root from …` |
-| `isEnabled=false` est-il respecté par Teams ? | P8b, capture |
-| La carte est-elle acceptée comme clôture du plan de progression ? | P8b |
-| `UpdateActivity` avec l'identifiant du canal remplace-t-il la carte pour tout le monde ? | P8b (Review et refus), P8d (Approve) |
+| ~~Les clics `Action.Execute` arrivent-ils par le Socket Mode ? `replyChain` est-il présent ?~~ | ✅ P8b : oui et oui ; mais **sans** `team.aadGroupId` (corrigé) |
+| ~~`isEnabled=false` est-il respecté par Teams ?~~ | ✅ P8b |
+| ~~La carte est-elle acceptée comme clôture du plan de progression ?~~ | ✅ P8b |
+| ~~`UpdateActivity` avec l'identifiant du canal remplace-t-il la carte pour tout le monde ?~~ | ✅ P8b (fil neuf, carte fermée après modification d'un message) |
 | `createUploadSession` fonctionne-t-il avec `Files.SelectedOperations.Selected` rôle `write` ? Le voisin est-il refusé ? `412` sur version périmée ? | P8c, `write-check` |
 | L'historique des versions est-il lisible avec ce droit ? | P8c |
 | La fenêtre entre session et envoi existe-t-elle ? | P8c, `write-check --race` |

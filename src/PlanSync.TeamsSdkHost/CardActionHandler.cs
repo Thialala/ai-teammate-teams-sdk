@@ -21,7 +21,7 @@ namespace PlanSync.TeamsSdkHost;
 /// </summary>
 internal static class CardActionHandler
 {
-    public static void Register(TeamsBotApplication app, string appId, CardActionRunner runner, ILogger logger, TimeProvider time)
+    public static void Register(TeamsBotApplication app, string appId, ChannelScope boundChannel, CardActionRunner runner, ILogger logger, TimeProvider time)
     {
         ActivityDeduplicator seen = new(time);
 
@@ -36,11 +36,13 @@ internal static class CardActionHandler
                 return Answer(ProposalText.AlreadyReceived);
             }
 
-            CardActionRead read = InboundCardActionReader.Read(activity, activity.Value?.Action, appId);
+            CardActionRead read = InboundCardActionReader.Read(activity, activity.Value?.Action, appId, boundChannel);
             if (read.Action is null)
             {
                 runner.Counters.Count($"card.rejected.{read.Rejection}");
-                logger.LogInformation("[pilot] Card click rejected ({Reason}). Counters: {Counters}", read.Rejection, runner.Counters.Snapshot());
+                logger.LogInformation(
+                    "[pilot] Card click rejected ({Reason}). Shape: {Shape}. Counters: {Counters}",
+                    read.Rejection, InboundCardActionReader.ShapeOf(activity), runner.Counters.Snapshot());
                 return Answer(ProposalText.NotAvailableHere);
             }
 
@@ -56,8 +58,8 @@ internal static class CardActionHandler
             }
 
             logger.LogInformation(
-                "[pilot] Card {Verb} in thread {Tag}: {Code} (thread root from {Source}). Counters: {Counters}",
-                read.Action.Verb, answer.ThreadTag ?? "-", answer.Code, read.RootSource, runner.Counters.Snapshot());
+                "[pilot] Card {Verb} in thread {Tag}: {Code} (thread root from {Source}, team from {TeamSource}). Counters: {Counters}",
+                read.Action.Verb, answer.ThreadTag ?? "-", answer.Code, read.RootSource, read.TeamSource, runner.Counters.Snapshot());
             return Answer(answer.Message);
         });
     }

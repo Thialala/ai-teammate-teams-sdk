@@ -35,8 +35,22 @@ public enum ThreadRootSource
     ConversationId,
 }
 
+/// <summary>Where the team's GUID came from (logged).</summary>
+public enum TeamSource
+{
+    /// <summary><c>channelData.team.aadGroupId</c>, as in a message activity.</summary>
+    Activity,
+
+    /// <summary>
+    /// Teams sent no team GUID with the click (seen in P8b); the click came from the bound channel of the bound tenant, and a
+    /// channel ID belongs to exactly one team: the team is the binding's.
+    /// </summary>
+    BoundChannel,
+}
+
 /// <summary>Either the click, or the reason it was rejected (exactly one of the two is set).</summary>
-public sealed record CardActionRead(CardAction? Action, CardActionRejection? Rejection, ThreadRootSource? RootSource = null)
+public sealed record CardActionRead(
+    CardAction? Action, CardActionRejection? Rejection, ThreadRootSource? RootSource = null, TeamSource? TeamSource = null)
 {
     public static CardActionRead Rejected(CardActionRejection reason) => new(null, reason);
 }
@@ -57,7 +71,11 @@ public static class InboundCardActionReader
 
     /// <param name="action">The <c>value.action</c> of the invoke (verb and data).</param>
     /// <param name="appId">This app's client ID (from configuration): it becomes part of the thread key.</param>
-    public static CardActionRead Read(TeamsActivity activity, AdaptiveCardAction? action, string appId)
+    /// <param name="boundChannel">
+    /// The allow-listed channel. Used ONLY when Teams sends no team GUID: if the click comes from exactly this channel in
+    /// this tenant, the team is this channel's team. Any other click without a team GUID is rejected.
+    /// </param>
+    public static CardActionRead Read(TeamsActivity activity, AdaptiveCardAction? action, string appId, ChannelScope? boundChannel = null)
     {
         if (string.IsNullOrEmpty(activity.Id))
         {
@@ -88,8 +106,8 @@ public static class InboundCardActionReader
 
         TeamsChannelData? data = activity.ChannelData;
         string? tenantId = data?.Tenant?.Id ?? activity.Conversation?.TenantId;
-        string? teamId = data?.Team?.AadGroupId;
         string? channelId = data?.Channel?.Id;
+        (string? teamId, TeamSource? teamSource) = TeamOf(data?.Team?.AadGroupId, tenantId, channelId, boundChannel);
         (string? rootId, ThreadRootSource? source) = RootOf(data?.ReplyChain?.Id, activity.Conversation?.Id, channelId);
 
         CardActionRejection? missing =
@@ -111,7 +129,49 @@ public static class InboundCardActionReader
             activity.ReplyToId,
             string.IsNullOrWhiteSpace(activity.From?.Name) ? null : activity.From.Name);
 
-        return new CardActionRead(new CardAction(verb.Value, click), null, source);
+        return new CardActionRead(new CardAction(verb.Value, click), null, source, teamSource);
+    }
+
+    /// <summary>The team's GUID from the Activity; failing that, the bound channel's team, for a click from that very channel only.</summary>
+    internal static (string? TeamId, TeamSource? Source) TeamOf(string? aadGroupId, string? tenantId, string? channelId, ChannelScope? boundChannel)
+    {
+        if (!string.IsNullOrEmpty(aadGroupId))
+        {
+            return (aadGroupId, TeamSource.Activity);
+        }
+
+        bool fromBoundChannel = boundChannel is not null
+                                && !string.IsNullOrEmpty(channelId)
+                                && string.Equals(channelId, boundChannel.ChannelId, StringComparison.Ordinal)
+                                && string.Equals(tenantId, boundChannel.TenantId, StringComparison.OrdinalIgnoreCase);
+        return fromBoundChannel ? (boundChannel!.TeamId, TeamSource.BoundChannel) : (null, null);
+    }
+
+    /// <summary>
+    /// Which parts of a click Teams sent, as "name=yes/no" pairs: never a value. Logged with a rejection, so that the
+    /// real shape of an invoke can be learned without logging its content.
+    /// </summary>
+    public static string ShapeOf(TeamsActivity activity)
+    {
+        TeamsChannelData? data = activity.ChannelData;
+        string? conversation = activity.Conversation?.Id;
+        string conversationForm = conversation is null ? "none"
+            : conversation.Contains(ThreadSuffix, StringComparison.Ordinal) ? "channel;messageid"
+            : "plain";
+
+        return string.Join(' ',
+            $"conversationType={activity.Conversation?.ConversationType?.Value ?? "none"}",
+            $"conversationId={conversationForm}",
+            $"tenant={Has(data?.Tenant?.Id)}",
+            $"team={(data?.Team is null ? "no" : "yes")}",
+            $"team.id={Has(data?.Team?.Id)}",
+            $"team.aadGroupId={Has(data?.Team?.AadGroupId)}",
+            $"channel.id={Has(data?.Channel?.Id)}",
+            $"replyChain.id={Has(data?.ReplyChain?.Id)}",
+            $"replyToId={Has(activity.ReplyToId)}",
+            $"from.aadObjectId={Has(activity.From?.AadObjectId)}");
+
+        static string Has(string? value) => string.IsNullOrEmpty(value) ? "no" : "yes";
     }
 
     /// <summary>

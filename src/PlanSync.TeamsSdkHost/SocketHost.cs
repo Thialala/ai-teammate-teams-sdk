@@ -150,7 +150,8 @@ internal static class SocketHost
                 run => ThreadDecisionHandler.LogRun(logger, run),
                 run => CardActionHandler.LogRun(logger, run));
             ThreadDecisionHandler.Register(teamsApp, appId, pilot.Messages, options.NativeProgressEnabled, logger, TimeProvider.System);
-            CardActionHandler.Register(teamsApp, appId, pilot.Cards, logger, TimeProvider.System);
+            CardActionHandler.Register(
+                teamsApp, appId, new ChannelScope(binding.TenantId, binding.TeamId, binding.ChannelId), pilot.Cards, logger, TimeProvider.System);
             logger.LogInformation(
                 "[pilot] PlanSync pilot is ON: mention-only. A mention in the bound channel reads that thread and the bound plan "
                 + "file, then posts a proposal card in the same thread or stays silent.");

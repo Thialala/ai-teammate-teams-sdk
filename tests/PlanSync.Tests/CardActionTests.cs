@@ -167,7 +167,9 @@ public class CardActionTests
         string conversationId = ChannelIdOnTeams + ";messageid=1700000000000",
         string conversationType = "channel",
         string? replyToId = "1700000000500",
-        string? clicker = Approver)
+        string? clicker = Approver,
+        bool withTeamGuid = true,
+        string channelId = ChannelIdOnTeams)
     {
         string json = JsonSerializer.Serialize(new
         {
@@ -183,8 +185,8 @@ public class CardActionTests
             channelData = new
             {
                 tenant = new { id = TenantId },
-                team = new { id = "19:team", aadGroupId = TeamId },
-                channel = new { id = ChannelIdOnTeams },
+                team = new { id = "19:team", aadGroupId = withTeamGuid ? TeamId : null },
+                channel = new { id = channelId },
                 replyChain = withReplyChain ? new { id = "1700000000000" } : null,
             },
         });
@@ -263,4 +265,40 @@ public class CardActionTests
     [Fact]
     public void A_click_without_an_entra_identity_is_read_without_one()
         => Assert.Null(InboundCardActionReader.Read(Invoke(clicker: null), Action(), AppId).Action!.Click.ClickerObjectId); // then never an approver (ApprovalTests)
+
+    [Fact]
+    public void Without_a_team_guid_the_team_is_the_bound_channel_team_for_a_click_from_that_channel_only()
+    {
+        // Seen in P8b: Teams sends a click without channelData.team.aadGroupId.
+        ChannelScope bound = new(TenantId, TeamId, ChannelIdOnTeams);
+
+        CardActionRead fromBoundChannel = InboundCardActionReader.Read(Invoke(withTeamGuid: false), Action(), AppId, bound);
+        CardActionRead fromOtherChannel = InboundCardActionReader.Read(
+            Invoke(withTeamGuid: false, channelId: "19:other@thread.tacv2", conversationId: "19:other@thread.tacv2;messageid=1700000000000"),
+            Action(), AppId, bound);
+        CardActionRead fromOtherTenant = InboundCardActionReader.Read(
+            Invoke(withTeamGuid: false), Action(), AppId, bound with { TenantId = "00000000-0000-0000-0000-00000000dead" });
+        CardActionRead withoutBinding = InboundCardActionReader.Read(Invoke(withTeamGuid: false), Action(), AppId);
+        CardActionRead withGuid = InboundCardActionReader.Read(Invoke(), Action(), AppId, bound with { TeamId = "another-team" });
+
+        Assert.Equal(TeamSource.BoundChannel, fromBoundChannel.TeamSource);
+        Assert.Equal(new ThreadKey(AppId, TenantId, TeamId, ChannelIdOnTeams, "1700000000000"), fromBoundChannel.Action!.Click.Thread);
+        Assert.Equal(CardActionRejection.NoTeam, fromOtherChannel.Rejection);
+        Assert.Equal(CardActionRejection.NoTeam, fromOtherTenant.Rejection);
+        Assert.Equal(CardActionRejection.NoTeam, withoutBinding.Rejection);
+        Assert.Equal((TeamSource.Activity, TeamId), (withGuid.TeamSource, withGuid.Action!.Click.Thread.TeamId)); // the Activity wins: the runner then refuses it
+    }
+
+    [Fact]
+    public void The_shape_of_a_click_names_what_is_present_never_a_value()
+    {
+        string shape = InboundCardActionReader.ShapeOf(Invoke(withTeamGuid: false, withReplyChain: false));
+
+        Assert.Equal(
+            "conversationType=channel conversationId=channel;messageid tenant=yes team=yes team.id=yes team.aadGroupId=no "
+            + "channel.id=yes replyChain.id=no replyToId=yes from.aadObjectId=yes",
+            shape);
+        Assert.DoesNotContain(TenantId, shape, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("1700000000", shape, StringComparison.Ordinal);
+    }
 }

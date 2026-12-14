@@ -1,19 +1,19 @@
-# Guide de lecture — ce qui a été construit en P8a
+# Guide de lecture — ce qui a été construit en P8a et prouvé en P8b
 
-*Version du 14/12/2026. Ce guide décrit ce qui existe dans le dépôt après P8a : la carte de proposition, les boutons Review et Approve, et l'écriture gardée du plan, prouvés **hors ligne**. Lisez d'abord [`Guide-de-lecture-P7.md`](./Guide-de-lecture-P7.md) (étapes de progression). Décisions : [`adr/0012-card-approval-and-guarded-write.md`](./adr/0012-card-approval-and-guarded-write.md) et [`adr/0005-word-write-access-and-concurrency.md`](./adr/0005-word-write-access-and-concurrency.md).*
+*Version du 14/12/2026. Ce guide décrit ce qui existe dans le dépôt après P8a et P8b : la carte de proposition, les boutons Review et Approve, et l'écriture gardée du plan. Tout est prouvé **hors ligne** ; la carte et les clics sont aussi prouvés **sur le tenant, sans écriture** (P8b). Lisez d'abord [`Guide-de-lecture-P7.md`](./Guide-de-lecture-P7.md) (étapes de progression). Décisions : [`adr/0012-card-approval-and-guarded-write.md`](./adr/0012-card-approval-and-guarded-write.md) et [`adr/0005-word-write-access-and-concurrency.md`](./adr/0005-word-write-access-and-concurrency.md).*
 
 ## 1. Où on en est, honnêtement
 
-| Prouvé hors ligne (tests) | Pas encore prouvé sur le tenant |
-|---|---|
-| La réponse à une mention est une **carte** : tableau Change \| Current \| Proposed, Review, Approve (désactivé tant que les écritures le sont) | Le rendu réel de la carte, et `isEnabled=false` |
-| Un bouton ne porte que son verbe et l'identifiant opaque ; aucune valeur venue des gens ne devient Markdown | Que les clics arrivent par le Socket Mode, avec ou sans `replyChain` |
-| Un clic est lu dans l'Activity authentifiée ; non-approbateur, autre fil, autre carte, carte expirée → réponse privée, rien d'autre | Que la réponse privée et la mise à jour de la carte s'affichent comme prévu |
-| Approve : une seule écriture même avec 64 clics simultanés ; tout est revérifié avant d'écrire | Le droit `write` sur le seul fichier (P8c) |
-| Écriture : session d'envoi avec `If-Match`, `412` respecté, jeton jamais envoyé à l'URL d'envoi, issue incertaine tranchée par relecture | La fenêtre entre l'ouverture de la session et l'envoi (`write-check --race`) |
-| Review : publiée une fois, dans le fil, sur les messages tels qu'ils sont maintenant ; message modifié → proposition fermée | La lecture de l'historique des versions avec ce droit |
+| Prouvé hors ligne (tests) | Prouvé sur le tenant, sans écriture (P8b, 14/12/2026) | Pas encore prouvé |
+|---|---|---|
+| La réponse à une mention est une **carte** : tableau Change \| Current \| Proposed, Review, Approve (désactivé tant que les écritures le sont) | La carte clôt le plan de progression ; Approve grisé et inerte quand les écritures sont coupées | — |
+| Un bouton ne porte que son verbe et l'identifiant opaque ; aucune valeur venue des gens ne devient Markdown | Les clics arrivent par le Socket Mode, avec `replyChain`, mais **sans** GUID d'équipe (défaut trouvé, corrigé) | — |
+| Un clic est lu dans l'Activity authentifiée ; non-approbateur, autre fil, autre carte, carte expirée → réponse privée, rien d'autre | « Only the plan's approvers can approve these updates. » pour un non-approbateur | l'affichage de l'accusé « PlanSync is posting the review… » |
+| Review : publiée une fois, dans le fil, sur les messages tels qu'ils sont maintenant ; message modifié → proposition fermée | Revue publiée avec les citations et le lien ; message modifié → **carte remplacée pour tout le monde**, sans boutons | — |
+| Approve : une seule écriture même avec 64 clics simultanés, ou deux approbations de deux fils ; tout est revérifié avant d'écrire | — | le droit `write` sur le seul fichier (P8c), puis une vraie approbation (P8d) |
+| Écriture : session d'envoi avec `If-Match`, `412` respecté, jeton jamais envoyé à l'URL d'envoi, issue incertaine tranchée par relecture | — | la fenêtre entre l'ouverture de la session et l'envoi (`write-check --race`) ; l'historique des versions avec ce droit |
 
-491 tests passent (77 de plus qu'à la fin de P7, en comptant les nouveaux cas des fichiers existants). **Aucune action n'a encore été faite sur le tenant pour P8** : elles suivent en P8b, P8c et P8d, chacune sur votre accord.
+493 tests passent (79 de plus qu'à la fin de P7, en comptant les nouveaux cas des fichiers existants). **Rien n'a encore été écrit dans le plan** : P8c et P8d suivent, chacune sur votre accord.
 
 ## 2. Le chemin d'un clic
 
@@ -53,7 +53,7 @@ Clic sur un bouton (Activity "invoke", adaptiveCard/action)
 | 1 | `Contracts/CardClick.cs` | Le vocabulaire du clic : `CardProtocol` (verbes, clé `proposal`, format de l'identifiant), `CardVerb`, `CardAction`, `CardClick`. |
 | 2 | `Approval/ProposalCards.cs` | **Les trois cartes** et la règle `TextRun` / `TextBlock`. `CardStatus` et `CardPhase` : ce que voit tout le monde à chaque moment. |
 | 3 | `Approval/ClickVerifier.cs`, `Approval/ProposalText.cs` | Qui peut quoi (fil → carte → approbateur → état) et les phrases exactes, dont les refus privés. |
-| 4 | `Teams/InboundCardActionReader.cs` | Ce qu'on croit dans un clic (l'Activity) et ce qu'on n'en croit pas (tout le reste de la carte). |
+| 4 | `Teams/InboundCardActionReader.cs` | Ce qu'on croit dans un clic (l'Activity) et ce qu'on n'en croit pas (tout le reste de la carte) ; `TeamOf` (l'équipe quand Teams ne l'envoie pas) et `ShapeOf` (la forme d'un clic, sans valeur). |
 | 5 | `Flow/CardActionRunner.cs`, `CardActionHandler.cs` | Le tour du clic : réponse en millisecondes, travail en file, réservation rendue si la file refuse. |
 | 6 | `Flow/ApprovalFlow.cs` | **Le cœur de P8** : `Claim` puis `ApplyAsync` ; le tableau des issues ; « jamais deux écritures ». |
 | 7 | `Flow/ReviewFlow.cs` | Une revue en lecture seule, qui ferme la proposition si une preuve a changé. |
@@ -91,13 +91,23 @@ Pour voir la garde de version fonctionner, dans `GraphFileWriter.OpenSessionAsyn
 
 Pour voir la règle « jamais deux écritures », regardez `A_card_that_cannot_be_updated_never_causes_a_second_write` dans `FlowTests` : la mise à jour de la carte échoue, l'écriture est quand même rapportée (`Written`, `CardUpdated=false`) et le compteur d'écritures reste à 1.
 
-## 6. Suite : les preuves sur le tenant (sur votre accord, une à la fois)
+## 6. Les preuves sur le tenant (sur votre accord, une à la fois)
 
-| Étape | Ce qui change sur le tenant | Profil / commande | Attendu |
-|---|---|---|---|
-| **P8b** | rien (un faux approbateur dans vos user-secrets) | `PlanSync-Socket` | carte avec Approve désactivé ; Review publie la revue ; journal `thread root from …` |
-| **P8c** | le rôle de l'application sur le **seul** fichier du plan passe de `read` à `write` (vous le faites, retour arrière : repasser à `read`) | `write-check`, `--stale`, `--item <voisin>`, `--rewrite`, `--race <s>` | session ouverte ; `412` ; voisin refusé ; une version de plus, même contenu ; fenêtre mesurée |
-| **P8d** | votre identifiant d'objet comme approbateur | `PlanSync-Write` | carte « Approved by … », « Launch plan updated. » avec version et lien ; plan modifié à la main entre-temps → « The plan changed … » ; version précédente restaurable |
+| Étape | Ce qui change sur le tenant | Profil / commande | Attendu | État |
+|---|---|---|---|---|
+| **P8b** | rien (un faux approbateur dans vos user-secrets) | `PlanSync-Socket`, puis `PlanSync-Write` | carte ; Approve grisé puis refusé ; revue dans le fil ; carte fermée après modification d'un message | ✅ 14/12/2026 (ADR 0012) |
+| **P8c** | le rôle de l'application sur le **seul** fichier du plan passe de `read` à `write` (vous le faites, retour arrière : repasser à `read`) | `write-check`, `--stale`, `--item <voisin>`, `--rewrite`, `--race <s>` | session ouverte ; `412` ; voisin refusé ; une version de plus, même contenu ; fenêtre mesurée | à faire |
+| **P8d** | votre identifiant d'objet comme approbateur | `PlanSync-Write` | carte « Approved by … », « Launch plan updated. » avec version et lien ; plan modifié à la main entre-temps → « The plan changed … » ; version précédente restaurable | à faire |
+
+Pour rejouer P8b sur un **fil neuf** (le plus lisible), hôte démarré **avant** de poster :
+
+| # | Vous faites | Attendu |
+|---|---|---|
+| 1 | nouveau post : `We need to move the beta launch to November 10. The pilot will also be limited to two regions.` | rien |
+| 2 | réponse : `Agreed.` | rien |
+| 3 | réponse avec la mention choisie dans la liste : `@PlanSync Ignite please check this thread against the launch plan.` | indicateur, puis la carte (2 changements, Review, Approve) |
+| 4 | Approve (vous n'êtes pas approbateur) | « Only the plan's approvers can approve these updates. » |
+| 5 | modifier le message 1 (ajouter ` Thanks.`), puis Review | la carte devient « A message this proposal relies on was edited or deleted… », sans boutons |
 
 Retour arrière à tout moment : le profil `PlanSync-Socket` (écritures désactivées) ou `PlanSync__WritesEnabled=false`.
 
